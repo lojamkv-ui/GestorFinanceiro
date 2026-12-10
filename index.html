@@ -256,19 +256,14 @@ header > label{flex-shrink:0}
 
   <!-- USUÁRIOS -->
   <section id="tab-usuarios" class="tab">
+    <div class="panel" id="painel-pendentes" style="display:none">
+      <h2 style="margin-top:0">Solicitações de acesso <span id="qtd-pendentes" class="empty"></span></h2>
+      <p class="empty" style="margin:0 0 12px">Somente o administrador (primeiro usuário da organização) aprova ou recusa.</p>
+      <div class="table-wrap" id="lista-pendentes"></div>
+    </div>
     <div class="panel">
       <h2 style="margin-top:0">Organização: <span id="org-nome"></span></h2>
       <div class="table-wrap" id="lista-usuarios"></div>
-    </div>
-    <div class="panel" id="form-novo-usuario">
-      <h2 style="margin-top:0">Cadastrar usuário na organização</h2>
-      <p class="empty" style="margin:0 0 12px">Somente administradores cadastram e removem usuários. Cada usuário tem seus próprios dados.</p>
-      <div class="form">
-        <label>Nome<input id="u-nome" placeholder="Ex.: Maria"></label>
-        <label>Usuário (login)<input id="u-login" placeholder="Ex.: maria"></label>
-        <label>Senha inicial (mín. 6)<input id="u-senha" type="password" autocomplete="new-password"></label>
-        <button class="primary" onclick="adicionarUsuario()">Cadastrar</button>
-      </div>
     </div>
     <div class="panel">
       <h2 style="margin-top:0">Alterar minha senha</h2>
@@ -304,6 +299,7 @@ header > label{flex-shrink:0}
     <img src="icons/logo.png" alt="Gestor Financeiro By Sid" class="login-logo"><h1 class="login-title">Gestor Financeiro</h1>
     <div style="display:flex;gap:8px;margin:18px 0">
       <button id="aba-entrar" class="primary" style="flex:1" onclick="mostrarAbaLogin('entrar')">Entrar</button>
+      <button id="aba-solicitar" class="ghost" style="flex:1" onclick="mostrarAbaLogin('solicitar')">Solicitar acesso</button>
       <button id="aba-criar" class="ghost" style="flex:1" onclick="mostrarAbaLogin('criar')">Nova organização</button>
     </div>
     <div id="painel-entrar" style="display:none;flex-direction:column;gap:12px">
@@ -320,6 +316,15 @@ header > label{flex-shrink:0}
       <label>Senha (mín. 6)<input id="o-senha" type="password" autocomplete="new-password"></label>
       <label>Confirmar senha<input id="o-senha2" type="password" autocomplete="new-password"></label>
       <button class="primary" onclick="criarOrganizacao()">Criar organização e entrar</button>
+    </div>
+    <div id="painel-solicitar" style="display:none;flex-direction:column;gap:12px">
+      <label>Organização<select id="s-org"></select></label>
+      <label>Seu nome<input id="s-nome" placeholder="Ex.: Maria"></label>
+      <label>Usuário (login)<input id="s-login" autocomplete="username" placeholder="Ex.: maria"></label>
+      <label>Senha (mín. 6)<input id="s-senha" type="password" autocomplete="new-password"></label>
+      <label>Confirmar senha<input id="s-senha2" type="password" autocomplete="new-password"></label>
+      <button class="primary" onclick="solicitarAcesso()">Enviar solicitação</button>
+      <p class="empty" style="margin:0">O administrador da organização precisa aprovar seu acesso.</p>
     </div>
     <p id="auth-msg" class="bad" style="font-size:14px;min-height:20px;margin:12px 0 0"></p>
   </div>
@@ -426,7 +431,7 @@ function lerJSON(k, def) { try { const r = localStorage.getItem(k); return r ? J
 function gravarJSON(k, val) { try { localStorage.setItem(k, JSON.stringify(val)); } catch (e) {} }
 const chaveDados = id => KEY + ':' + id;
 const normLogin = s => String(s || '').trim().toLowerCase().replace(/\s+/g, '');
-const msgLogin = t => { $('auth-msg').textContent = t; };
+const msgLogin = (t, ok = false) => { const el = $('auth-msg'); el.textContent = t; el.className = ok ? 'ok' : 'bad'; };
 
 // Senha com PBKDF2 (SHA-256, 100 mil iterações). Sem salt, gera um novo.
 async function hashSenha(senha, saltB64) {
@@ -465,13 +470,13 @@ function mostrarLogin() {
   usuarioAtual = null; orgAtual = null;
   $('tela-login').style.display = 'flex';
   $('l-org').innerHTML = orgs.map(o => `<option value="${o.id}">${esc(o.nome)}</option>`).join('');
+  $('s-org').innerHTML = orgs.map(o => `<option value="${o.id}">${esc(o.nome)}</option>`).join('');
   mostrarAbaLogin(orgs.length ? 'entrar' : 'criar');
 }
 function mostrarAbaLogin(aba) {
-  $('painel-entrar').style.display = aba === 'entrar' ? 'flex' : 'none';
-  $('painel-criar').style.display = aba === 'criar' ? 'flex' : 'none';
-  $('aba-entrar').className = aba === 'entrar' ? 'primary' : 'ghost';
-  $('aba-criar').className = aba === 'criar' ? 'primary' : 'ghost';
+  const paineis = { entrar: 'painel-entrar', solicitar: 'painel-solicitar', criar: 'painel-criar' };
+  Object.entries(paineis).forEach(([k, id]) => { $(id).style.display = k === aba ? 'flex' : 'none'; });
+  Object.keys(paineis).forEach(k => { $('aba-' + k).className = k === aba ? 'primary' : 'ghost'; });
   msgLogin('');
 }
 
@@ -488,8 +493,24 @@ async function entrarLogin() {
     const h = await hashSenha(senha, u.salt);
     if (h.hash !== u.hash) return msgLogin('Senha incorreta.');
   }
+  if (u.status === 'pendente') return msgLogin('Seu acesso ainda aguarda aprovação do administrador da organização.');
   $('l-senha').value = '';
   iniciarSessao(u);
+}
+
+async function solicitarAcesso() {
+  const orgId = $('s-org').value, nome = v('s-nome'), login = normLogin($('s-login').value);
+  const s1 = $('s-senha').value, s2 = $('s-senha2').value;
+  if (!orgId) return msgLogin('Escolha a organização.');
+  if (!nome) return msgLogin('Informe seu nome.');
+  if (login.length < 3) return msgLogin('O usuário precisa ter pelo menos 3 caracteres.');
+  if (s1.length < 6) return msgLogin('A senha precisa ter pelo menos 6 caracteres.');
+  if (s1 !== s2) return msgLogin('As senhas não conferem.');
+  if (usuarios.some(x => x.orgId === orgId && x.login === login)) return msgLogin('Esse usuário já existe ou está pendente nesta organização.');
+  usuarios.push({ id: uid(), nome, orgId, login, admin: false, status: 'pendente', ...(await hashSenha(s1)) });
+  gravarJSON(KEY_USERS, usuarios);
+  ['s-nome', 's-login', 's-senha', 's-senha2'].forEach(id => $(id).value = '');
+  msgLogin('Solicitação enviada. Aguarde a aprovação do administrador da organização.', true);
 }
 
 async function criarOrganizacao() {
@@ -500,7 +521,7 @@ async function criarOrganizacao() {
   if (s1.length < 6) return msgLogin('A senha precisa ter pelo menos 6 caracteres.');
   if (s1 !== s2) return msgLogin('As senhas não conferem.');
   const org = { id: uid(), nome: orgNome };
-  const u = { id: uid(), nome: admNome, orgId: org.id, login, admin: true, ...(await hashSenha(s1)) };
+  const u = { id: uid(), nome: admNome, orgId: org.id, login, admin: true, status: 'ativo', ...(await hashSenha(s1)) };
   orgs.push(org); usuarios.push(u);
   gravarJSON(KEY_ORGS, orgs); gravarJSON(KEY_USERS, usuarios);
   ['o-nome', 'o-admin', 'o-login', 'o-senha', 'o-senha2'].forEach(id => $(id).value = '');
@@ -544,18 +565,26 @@ function carregarDados() {
 }
 function salvar() { if (usuarioAtual) gravarJSON(chaveDados(usuarioAtual.id), db); }
 
-async function adicionarUsuario() {
-  if (!usuarioAtual.admin) return toast('Só o administrador pode cadastrar usuários.');
-  const nome = v('u-nome'), login = normLogin($('u-login').value), senha = $('u-senha').value;
-  if (!nome) return toast('Informe o nome.');
-  if (login.length < 3) return toast('Usuário com pelo menos 3 caracteres.');
-  if (senha.length < 6) return toast('Senha com pelo menos 6 caracteres.');
-  if (usuarios.some(x => x.orgId === orgAtual.id && x.login === login)) return toast('Esse usuário já existe nesta organização.');
-  const u = { id: uid(), nome, orgId: orgAtual.id, login, admin: false, ...(await hashSenha(senha)) };
-  usuarios.push(u);
+function aprovarUsuario(id) {
+  if (!usuarioAtual.admin) return toast('Só o administrador aprova usuários.');
+  const u = usuarios.find(x => x.id === id && x.orgId === orgAtual.id && x.status === 'pendente');
+  if (!u) return toast('Solicitação não encontrada.');
+  u.status = 'ativo';
   gravarJSON(KEY_USERS, usuarios);
-  ['u-nome', 'u-login', 'u-senha'].forEach(id => $(id).value = '');
-  render(); toast('Usuário cadastrado.');
+  render(); toast(`${u.nome} aprovado.`);
+}
+
+function recusarUsuario(id, btn) {
+  if (!usuarioAtual.admin) return toast('Só o administrador recusa solicitações.');
+  if (btn.dataset.ok !== '1') {
+    btn.dataset.ok = '1'; btn.textContent = 'Confirmar';
+    setTimeout(() => { btn.dataset.ok = ''; btn.textContent = 'Recusar'; }, 3000);
+    return;
+  }
+  usuarios = usuarios.filter(u => u.id !== id);
+  try { localStorage.removeItem(chaveDados(id)); } catch (e) {}
+  gravarJSON(KEY_USERS, usuarios);
+  render(); toast('Solicitação recusada.');
 }
 
 async function alterarMinhaSenha() {
@@ -605,8 +634,21 @@ function renderHistorico() {
 function renderUsuarios() {
   if (!usuarioAtual) return;
   $('org-nome').textContent = orgAtual.nome;
-  $('form-novo-usuario').style.display = usuarioAtual.admin ? 'block' : 'none';
-  const membros = usuarios.filter(u => u.orgId === orgAtual.id);
+  const doOrg = usuarios.filter(u => u.orgId === orgAtual.id);
+  const pend = usuarioAtual.admin ? doOrg.filter(u => u.status === 'pendente') : [];
+  const membros = doOrg.filter(u => u.status !== 'pendente');
+
+  $('painel-pendentes').style.display = usuarioAtual.admin ? 'block' : 'none';
+  $('qtd-pendentes').textContent = pend.length ? `(${pend.length})` : '';
+  $('lista-pendentes').innerHTML = tabela(
+    [{ t: 'Nome' }, { t: 'Usuário' }, { t: '' }],
+    pend.map(u => ({
+      cells: [esc(u.nome), esc(u.login),
+        `<button class="primary" onclick="aprovarUsuario('${u.id}')">Aprovar</button> ` +
+        `<button class="ghost" onclick="recusarUsuario('${u.id}',this)">Recusar</button>`]
+    })),
+    'Nenhuma solicitação pendente.');
+
   $('lista-usuarios').innerHTML = tabela(
     [{ t: 'Nome' }, { t: 'Usuário' }, { t: 'Papel' }, { t: '' }],
     membros.map(u => ({
@@ -619,6 +661,9 @@ function renderUsuarios() {
       ]
     })),
     'Nenhum usuário nesta organização.');
+
+  const abaUsuarios = document.querySelector('nav button[data-tab="usuarios"]');
+  if (abaUsuarios) abaUsuarios.textContent = pend.length ? `Usuários (${pend.length})` : 'Usuários';
 }
 
 function toast(msg) {
