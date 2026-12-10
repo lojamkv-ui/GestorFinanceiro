@@ -1,0 +1,827 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gestor Financeiro</title>
+<meta name="claude:search" content="Gestor financeiro pessoal em português: várias rendas líquidas, despesas fixas, compras parceladas com vencimentos, pagamentos parciais, dívidas com agiotas (juros ou juros e principal) e planejamento de quitação por data.">
+<style>
+:root{--bg:#f4f6fb;--card:#fff;--text:#1d2433;--muted:#6b7280;--accent:#2563eb;--ok:#15803d;--bad:#dc2626;--border:#e3e7ef;--soft:#f1f5ff;color-scheme:light}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#0f1420;--card:#171d2b;--text:#e6e9f2;--muted:#9aa3b5;--accent:#60a5fa;--ok:#4ade80;--bad:#f87171;--border:#2a3347;--soft:#1e2638;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1420;--card:#171d2b;--text:#e6e9f2;--muted:#9aa3b5;--accent:#60a5fa;--ok:#4ade80;--bad:#f87171;--border:#2a3347;--soft:#1e2638;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);padding-bottom:env(safe-area-inset-bottom,0px)}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:16px 20px;background:var(--card);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:5;padding-top:calc(16px + env(safe-area-inset-top,0px))}
+h1{font-size:20px;margin:0}
+h2{font-size:16px;margin:24px 0 10px}
+nav{display:flex;gap:6px;overflow-x:auto;padding:12px 20px;background:var(--card);border-bottom:1px solid var(--border)}
+nav button{border:1px solid var(--border);background:transparent;color:var(--text);padding:8px 14px;border-radius:999px;cursor:pointer;white-space:nowrap;font-size:14px}
+nav button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+main{padding:20px;max-width:1150px;margin:0 auto}
+.tab{display:none}.tab.on{display:block}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:14px 16px}
+.lbl{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.val{font-size:21px;font-weight:600;margin-top:4px}
+.ok{color:var(--ok)}.bad{color:var(--bad)}
+.bar{height:8px;background:var(--soft);border-radius:999px;overflow:hidden;margin-top:10px}
+.bar span{display:block;height:100%;background:var(--accent)}
+.panel{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:16px}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;align-items:end}
+label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
+input,select{font:inherit;padding:9px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);min-width:0}
+button.primary{background:var(--accent);color:#fff;border:0;padding:10px 16px;border-radius:8px;cursor:pointer;font:inherit;font-weight:500}
+button.ghost{background:transparent;border:1px solid var(--border);color:var(--muted);padding:5px 9px;border-radius:6px;cursor:pointer;font-size:13px;white-space:nowrap}
+button.ghost:hover{color:var(--accent);border-color:var(--accent)}
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--border);white-space:nowrap}
+th{font-size:12px;color:var(--muted);font-weight:500;text-transform:uppercase;letter-spacing:.03em}
+td.num,th.num{text-align:right}
+tr.pago td{color:var(--muted)}
+td.venc-atraso{color:var(--bad);font-weight:600}
+tr.agiota td:first-child{border-left:3px solid var(--bad)}
+.empty{color:var(--muted);font-size:14px;padding:8px 0}
+.plano{background:var(--soft);border-radius:10px;padding:12px 14px;margin:14px 0;font-size:14px;line-height:1.5}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.show{opacity:1}
+</style>
+</head>
+<body>
+<header>
+  <h1>💰 Gestor Financeiro</h1>
+  <select id="seletor-usuario" onchange="trocarUsuario(this.value)" style="font:inherit;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text)"></select>
+  <label style="flex-direction:row;align-items:center;gap:8px">Mês <input type="month" id="mes"></label>
+</header>
+<nav>
+  <button data-tab="resumo" class="on">Resumo</button>
+  <button data-tab="rendas">Rendas</button>
+  <button data-tab="fixas">Despesas fixas</button>
+  <button data-tab="parcelas">Parcelas</button>
+  <button data-tab="agiotas">Agiotas</button>
+  <button data-tab="usuarios">Usuários</button>
+  <button data-tab="historico">Histórico</button>
+  <button data-tab="projecao">Projeção</button>
+</nav>
+
+<main>
+  <!-- RESUMO -->
+  <section id="tab-resumo" class="tab on">
+    <div class="grid" id="cards"></div>
+    <h2>Contas do mês</h2>
+    <div class="panel"><div class="table-wrap" id="lista-contas"></div></div>
+  </section>
+
+  <!-- RENDAS -->
+  <section id="tab-rendas" class="tab">
+    <div class="panel">
+      <h2 style="margin-top:0">Nova renda</h2>
+      <p class="empty" style="margin:0 0 12px">Cadastre cada fonte separadamente. Para pagamento único (ex.: 13º), use o mesmo mês em início e fim.</p>
+      <div class="form">
+        <label>Descrição<input id="r-nome" placeholder="Ex.: Salário empresa X"></label>
+        <label>Tipo
+          <select id="r-tipo"><option>Salário</option><option>13º salário</option><option>Férias</option><option>Freelance</option><option>Aluguel</option><option>Outros</option></select>
+        </label>
+        <label>Valor líquido (R$)<input id="r-valor" type="number" step="0.01" min="0"></label>
+        <label>Dia de recebimento<input id="r-dia" type="number" min="1" max="31"></label>
+        <label>Início<input id="r-inicio" type="month"></label>
+        <label>Fim (vazio = em aberto)<input id="r-fim" type="month"></label>
+        <button class="primary" onclick="addRenda()">Adicionar</button>
+      </div>
+    </div>
+    <div class="panel"><div class="table-wrap" id="lista-rendas"></div></div>
+  </section>
+
+  <!-- FIXAS -->
+  <section id="tab-fixas" class="tab">
+    <div class="panel">
+      <h2 style="margin-top:0">Nova despesa fixa</h2>
+      <div class="form">
+        <label>Descrição<input id="f-nome" placeholder="Ex.: Aluguel, internet"></label>
+        <label>Valor (R$)<input id="f-valor" type="number" step="0.01" min="0"></label>
+        <label>Dia do vencimento<input id="f-dia" type="number" min="1" max="31"></label>
+        <label>Início<input id="f-inicio" type="month"></label>
+        <label>Fim (vazio = em aberto)<input id="f-fim" type="month"></label>
+        <button class="primary" onclick="addFixa()">Adicionar</button>
+      </div>
+    </div>
+    <div class="panel"><div class="table-wrap" id="lista-fixas"></div></div>
+  </section>
+
+  <!-- PARCELAS -->
+  <section id="tab-parcelas" class="tab">
+    <div class="panel">
+      <h2 style="margin-top:0">Nova compra parcelada</h2>
+      <div class="form">
+        <label>Descrição<input id="c-desc" placeholder="Ex.: Notebook"></label>
+        <label>Valor total (R$)<input id="c-valor" type="number" step="0.01" min="0"></label>
+        <label>Nº de parcelas<input id="c-n" type="number" min="1" max="120" value="1"></label>
+        <label>Data da 1ª parcela<input id="c-primeira" type="date"></label>
+        <button class="primary" onclick="addCompra()">Adicionar</button>
+      </div>
+    </div>
+    <h2>Compras</h2>
+    <div class="panel"><div class="table-wrap" id="lista-compras"></div></div>
+    <h2>Cronograma de parcelas</h2>
+    <div class="panel"><div class="table-wrap" id="cronograma"></div></div>
+  </section>
+
+  <!-- AGIOTAS -->
+  <section id="tab-agiotas" class="tab">
+    <div class="panel">
+      <h2 style="margin-top:0">Nova dívida com agiota</h2>
+      <p class="empty" style="margin:0 0 12px">Todo mês os juros incidem sobre o saldo devedor. Pagando só os juros, o principal fica igual. Pagando juros + principal, a dívida cai. Juros não pagos somam ao saldo. Informe uma data de quitação para o app calcular quanto pagar por mês.</p>
+      <div class="form">
+        <label>Credor<input id="a-nome" placeholder="Ex.: Agiota 1"></label>
+        <label>Valor emprestado (R$)<input id="a-principal" type="number" step="0.01" min="0"></label>
+        <label>Juros (% ao mês)<input id="a-taxa" type="number" step="0.01" min="0"></label>
+        <label>Mês de início<input id="a-inicio" type="month"></label>
+        <label>Dia do vencimento (opcional)<input id="a-dia" type="number" min="1" max="31"></label>
+        <label>Quitar até (opcional)<input id="a-meta" type="date"></label>
+        <button class="primary" onclick="addAgiota()">Adicionar</button>
+      </div>
+    </div>
+    <div id="lista-agiotas"></div>
+  </section>
+
+  <!-- USUÁRIOS -->
+  <section id="tab-usuarios" class="tab">
+    <div class="panel">
+      <h2 style="margin-top:0">Novo usuário</h2>
+      <p class="empty" style="margin:0 0 12px">Cada usuário tem seus próprios dados. Ao criar, o app troca para ele.</p>
+      <div class="form">
+        <label>Nome<input id="u-nome" placeholder="Ex.: Maria"></label>
+        <button class="primary" onclick="criarUsuario()">Criar usuário</button>
+      </div>
+    </div>
+    <div class="panel"><div class="table-wrap" id="lista-usuarios"></div></div>
+    <div class="panel">
+      <h2 style="margin-top:0">Usuário atual</h2>
+      <div class="form">
+        <label>Renomear<input id="u-renomear" placeholder="Novo nome"></label>
+        <button class="primary" onclick="renomearUsuario()">Salvar nome</button>
+      </div>
+      <p style="margin:14px 0 0"><button class="ghost" onclick="excluirUsuario(this)">Excluir usuário atual</button></p>
+    </div>
+    <p class="empty">Os perfis não têm senha e ficam neste navegador. Quem tiver acesso ao aparelho vê todos os usuários. Não é uma proteção de segurança.</p>
+  </section>
+
+  <!-- HISTÓRICO -->
+  <section id="tab-historico" class="tab">
+    <div class="panel">
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between">
+        <h2 style="margin:0">Movimentações do usuário atual</h2>
+        <button class="ghost" onclick="sincronizarPendentes(true)">Sincronizar pendentes</button>
+      </div>
+      <p class="empty" id="hist-status" style="margin:8px 0 0"></p>
+      <div class="table-wrap" id="lista-historico" style="margin-top:10px"></div>
+    </div>
+  </section>
+
+  <!-- PROJEÇÃO -->
+  <section id="tab-projecao" class="tab">
+    <h2 style="margin-top:0">Próximos 12 meses (a partir do mês atual)</h2>
+    <div class="panel"><div class="table-wrap" id="tabela-projecao"></div></div>
+  </section>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const KEY = 'gestor-financeiro-v1';
+const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const pad = n => String(n).padStart(2, '0');
+const hoje = new Date();
+const mesAtual = `${hoje.getFullYear()}-${pad(hoje.getMonth() + 1)}`;
+const hojeISO = `${mesAtual}-${pad(hoje.getDate())}`;
+const v = id => $(id).value.trim();
+const round2 = x => Math.round(x * 100) / 100;
+const ceil2 = x => Math.ceil(x * 100 - 1e-9) / 100;
+
+/* ---------- estado ---------- */
+// db.pagos: chave -> valor pago (número). Formatos de chave:
+//   parcela: "compraId|i"   fixa: "F|id|YYYY-MM"   agiota: "A|id|YYYY-MM"
+// ---------- Supabase (tabela movimentacoes_log) ----------
+const SB = {
+  url: 'https://jrkjefriyuisynwkdtql.supabase.co',
+  key: 'sb_publishable_qpo5Cz5bqBFovDKmmeadaQ_s-CKFTRW',
+  tabela: 'movimentacoes_log'
+};
+
+// Registra uma movimentação localmente e tenta enviar ao Supabase
+function registrarLog(acao, entidade, descricao, valor, detalhes) {
+  const log = {
+    id: uid(),
+    usuario_id: usuarioAtual.id,
+    usuario_nome: usuarioAtual.nome,
+    acao, entidade,
+    descricao: String(descricao ?? ''),
+    valor: valor ?? null,
+    mes_referencia: ($('mes') && $('mes').value) || mesAtual,
+    detalhes: detalhes || {},
+    created_at: new Date().toISOString(),
+    sincronizado: false
+  };
+  db.logs = db.logs || [];
+  db.logs.unshift(log);
+  if (db.logs.length > 2000) db.logs.length = 2000;
+  salvar();
+  enviarLog(log);
+}
+
+async function enviarLog(log) {
+  if (!SB.url || !SB.key) return false;
+  const { id, sincronizado, ...corpo } = log;   // o id no Supabase é gerado pelo banco
+  try {
+    const r = await fetch(`${SB.url}/rest/v1/${SB.tabela}`, {
+      method: 'POST',
+      headers: { apikey: SB.key, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      body: JSON.stringify(corpo)
+    });
+    log.sincronizado = r.ok;
+  } catch (e) {
+    log.sincronizado = false;
+  }
+  if (db.logs && db.logs.includes(log)) salvar();
+  renderHistorico();
+  return log.sincronizado;
+}
+
+async function sincronizarPendentes(manual) {
+  const pend = (db.logs || []).filter(l => !l.sincronizado).reverse();
+  if (!pend.length) { if (manual) toast('Nada pendente.'); return; }
+  let ok = 0;
+  for (const l of pend) { if (await enviarLog(l)) ok++; }
+  if (manual) toast(`${ok} de ${pend.length} enviados.`);
+}
+
+function descricaoChave(key) {
+  const p = key.split('|');
+  if (p[0] === 'A') { const d = db.agiotas.find(x => x.id === p[1]); return `${d ? d.nome : 'Agiota'} · ${p[2]}`; }
+  if (p[0] === 'F') { const f = db.fixas.find(x => x.id === p[1]); return `${f ? f.nome : 'Fixa'} · ${p[2]}`; }
+  const c = db.compras.find(x => x.id === p[0]);
+  return c ? `${c.descricao} · parcela ${Number(p[1]) + 1}/${c.n}` : key;
+}
+const tipoChave = key => key.startsWith('A|') ? 'agiota' : key.startsWith('F|') ? 'fixa' : 'parcela';
+
+const KEY_USERS = 'gestor-financeiro-usuarios';
+const KEY_ULTIMO = 'gestor-financeiro-ultimo';
+let usuarios = [];
+let usuarioAtual = null;
+let db = { rendas: [], fixas: [], compras: [], agiotas: [], pagos: {} };
+
+function lerJSON(k, def) { try { const r = localStorage.getItem(k); return r ? JSON.parse(r) : def; } catch (e) { return def; } }
+function gravarJSON(k, val) { try { localStorage.setItem(k, JSON.stringify(val)); } catch (e) {} }
+const chaveDados = id => KEY + ':' + id;
+
+// Na primeira execução, os dados antigos (sem usuário) passam para o usuário "Principal"
+function carregarUsuarios() {
+  usuarios = lerJSON(KEY_USERS, []);
+  if (!usuarios.length) {
+    const id = uid();
+    usuarios = [{ id, nome: 'Principal' }];
+    try {
+      const legado = localStorage.getItem(KEY);
+      if (legado) localStorage.setItem(chaveDados(id), legado);
+    } catch (e) {}
+    gravarJSON(KEY_USERS, usuarios);
+  }
+  const ultimo = localStorage.getItem(KEY_ULTIMO);
+  usuarioAtual = usuarios.find(u => u.id === ultimo) || usuarios[0];
+  carregarDados();
+}
+function carregarDados() {
+  db = Object.assign({ rendas: [], fixas: [], compras: [], agiotas: [], pagos: {}, logs: [] }, lerJSON(chaveDados(usuarioAtual.id), {}));
+}
+function salvar() { gravarJSON(chaveDados(usuarioAtual.id), db); }
+
+function trocarUsuario(id) {
+  const u = usuarios.find(x => x.id === id);
+  if (!u) return;
+  salvar();
+  usuarioAtual = u;
+  try { localStorage.setItem(KEY_ULTIMO, id); } catch (e) {}
+  carregarDados(); render(); toast('Usuário: ' + u.nome);
+}
+function criarUsuario() {
+  const nome = v('u-nome');
+  if (!nome) return toast('Informe o nome do usuário.');
+  if (usuarios.some(u => u.nome.toLowerCase() === nome.toLowerCase())) return toast('Já existe um usuário com esse nome.');
+  const u = { id: uid(), nome };
+  usuarios.push(u);
+  gravarJSON(KEY_USERS, usuarios);
+  $('u-nome').value = '';
+  trocarUsuario(u.id);
+  toast('Usuário criado.');
+}
+function renomearUsuario() {
+  const nome = v('u-renomear');
+  if (!nome) return toast('Digite o novo nome.');
+  usuarioAtual.nome = nome;
+  gravarJSON(KEY_USERS, usuarios);
+  $('u-renomear').value = '';
+  render(); toast('Nome alterado.');
+}
+function excluirUsuario(btn) {
+  if (usuarios.length <= 1) return toast('Não é possível excluir o único usuário.');
+  if (btn.dataset.ok !== '1') {
+    btn.dataset.ok = '1'; btn.textContent = 'Confirmar exclusão';
+    setTimeout(() => { btn.dataset.ok = ''; btn.textContent = 'Excluir usuário atual'; }, 3000);
+    return;
+  }
+  const id = usuarioAtual.id;
+  usuarios = usuarios.filter(u => u.id !== id);
+  try { localStorage.removeItem(chaveDados(id)); } catch (e) {}
+  gravarJSON(KEY_USERS, usuarios);
+  usuarioAtual = usuarios[0];
+  try { localStorage.setItem(KEY_ULTIMO, usuarioAtual.id); } catch (e) {}
+  carregarDados(); render(); toast('Usuário excluído.');
+}
+function renderHistorico() {
+  const logs = (db.logs || []).slice(0, 300);
+  const pend = (db.logs || []).filter(l => !l.sincronizado).length;
+  const st = $('hist-status');
+  if (st) st.textContent = `${(db.logs || []).length} movimentações registradas · ${pend} pendente(s) de envio ao Supabase.`;
+  $('lista-historico').innerHTML = tabela(
+    [{ t: 'Data/hora' }, { t: 'Ação' }, { t: 'Tipo' }, { t: 'Descrição' }, { t: 'Valor', num: true }, { t: 'Supabase' }],
+    logs.map(l => ({
+      cells: [
+        new Date(l.created_at).toLocaleString('pt-BR'),
+        esc(l.acao), esc(l.entidade), esc(l.descricao),
+        l.valor == null ? '–' : brl.format(l.valor),
+        l.sincronizado ? '<span class="ok">Enviado</span>' : '<span class="bad">Pendente</span>'
+      ]
+    })),
+    'Nenhuma movimentação ainda.');
+}
+
+function renderUsuarios() {
+  $('seletor-usuario').innerHTML = usuarios.map(u =>
+    `<option value="${u.id}" ${u.id === usuarioAtual.id ? 'selected' : ''}>${esc(u.nome)}</option>`).join('');
+  $('lista-usuarios').innerHTML = tabela(
+    [{ t: 'Nome' }, { t: 'Situação' }, { t: '' }],
+    usuarios.map(u => {
+      const atual = u.id === usuarioAtual.id;
+      return {
+        cells: [esc(u.nome), atual ? '<span class="ok">Em uso</span>' : '',
+          atual ? '' : `<button class="ghost" onclick="trocarUsuario('${u.id}')">Abrir</button>`]
+      };
+    }),
+    'Nenhum usuário.');
+}
+
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2500);
+}
+
+/* ---------- datas ---------- */
+function addMeses(ym, n) {
+  const [y, m] = ym.split('-').map(Number);
+  const t = y * 12 + (m - 1) + n;
+  return `${Math.floor(t / 12)}-${pad((t % 12) + 1)}`;
+}
+const mesDiff = (a, b) => {
+  const [y1, m1] = a.split('-').map(Number), [y2, m2] = b.split('-').map(Number);
+  return (y2 - y1) * 12 + (m2 - m1);
+};
+function vencimento(c, i) {
+  const [y, m, d] = c.primeira.split('-').map(Number);
+  const t = y * 12 + (m - 1) + i;
+  const Y = Math.floor(t / 12), M = t % 12;
+  const ultimo = new Date(Y, M + 1, 0).getDate();
+  return `${Y}-${pad(M + 1)}-${pad(Math.min(d, ultimo))}`;
+}
+function ymDia(ym, dia) {
+  const [y, m] = ym.split('-').map(Number);
+  const last = new Date(y, m, 0).getDate();
+  return `${ym}-${pad(Math.min(dia, last))}`;
+}
+function valorParcela(c, i) {
+  const cents = Math.round(c.valor * 100);
+  const base = Math.floor(cents / c.n);
+  const resto = cents - base * c.n;
+  return (i === c.n - 1 ? base + resto : base) / 100;
+}
+const fmtData = iso => iso ? iso.split('-').reverse().join('/') : '—';
+const fmtMes = ym => ym ? ym.split('-').reverse().join('/') : '—';
+
+/* ---------- pagamentos ---------- */
+// valor pago de uma conta; "true" é formato antigo (pago integral)
+function pagoDe(key, devido) {
+  const x = db.pagos[key];
+  if (x === true) return devido;
+  return typeof x === 'number' ? x : 0;
+}
+function setPago(key, val) {
+  const raw = String(val).trim().replace(',', '.');
+  if (raw === '') delete db.pagos[key];
+  else db.pagos[key] = Math.max(0, round2(parseFloat(raw) || 0));
+  registrarLog('pagamento', tipoChave(key), descricaoChave(key), db.pagos[key] ?? 0, { chave: key });
+  render();
+}
+const inputPago = (key, pago) =>
+  `<input type="number" step="0.01" min="0" value="${pago ? pago.toFixed(2) : ''}" style="width:110px" onchange="setPago('${key}',this.value)">`;
+
+function statusDe(it) {
+  if (it.devido <= 0.005) return ['—', ''];
+  if (it.pago >= it.devido - 0.005) return ['Pago', 'ok'];
+  if (it.pago > 0) return ['Parcial', ''];
+  return [it.sem ? 'Sem registro' : 'Em aberto', 'bad'];
+}
+
+/* ---------- agiotas ---------- */
+function recAgiota(d, ym) {
+  const x = db.pagos['A|' + d.id + '|' + ym];
+  return typeof x === 'number' ? x : undefined;
+}
+// Extrato mês a mês. Antes do mês atual: sem registro = 0 pago (flag).
+// Do mês atual em diante: se houver data de quitação, plano = anuidade que zera o saldo até essa data;
+// sem data, o plano é só juros.
+function ledgerAgiota(d) {
+  const r = (Number(d.taxa) || 0) / 100;
+  const curr = mesAtual;
+  const rows = [];
+  let saldo = Number(d.principal) || 0;
+  let m = d.inicio;
+  let guard = 0;
+
+  // Fase 1: meses passados
+  while (m < curr && guard++ < 600) {
+    const juros = round2(saldo * r);
+    const rec = recAgiota(d, m);
+    const devido = juros;
+    const efetivo = rec !== undefined ? rec : 0;
+    const saldoFim = Math.max(0, round2(saldo + juros - efetivo));
+    rows.push({ ym: m, saldoIni: saldo, juros, devido, rec, efetivo, saldoFim,
+      quitar: round2(saldo + juros), sem: rec === undefined && devido > 0.005 });
+    saldo = saldoFim;
+    m = addMeses(m, 1);
+  }
+
+  // Plano a partir do início do período não passado
+  const inicioPlano = m;
+  const saldoInicio = saldo;
+  const metaYM = d.meta ? d.meta.slice(0, 7) : '';
+  const metaFim = metaYM ? (metaYM > inicioPlano ? metaYM : inicioPlano) : '';
+  const n = metaFim ? mesDiff(inicioPlano, metaFim) + 1 : 0;
+  let plano = 0;
+  if (metaFim) {
+    if (saldoInicio <= 0.005) plano = 0;
+    else if (r === 0) plano = ceil2(saldoInicio / n);
+    else { const f = Math.pow(1 + r, n); plano = ceil2(saldoInicio * r * f / (f - 1)); }
+  }
+
+  // Fase 2: meses atuais e futuros
+  const end = metaFim || addMeses(curr, 11);
+  while (m <= end && guard++ < 700) {
+    const juros = round2(saldo * r);
+    const rec = recAgiota(d, m);
+    const devido = metaFim ? (m <= metaFim ? plano : 0) : juros;
+    const efetivo = rec !== undefined ? rec : devido;
+    const saldoFim = Math.max(0, round2(saldo + juros - efetivo));
+    rows.push({ ym: m, saldoIni: saldo, juros, devido, rec, efetivo, saldoFim,
+      quitar: round2(saldo + juros), sem: false });
+    saldo = saldoFim;
+    m = addMeses(m, 1);
+  }
+
+  rows.saldoInicio = saldoInicio;
+  rows.plano = plano;
+  rows.n = n;
+  rows.metaYM = metaYM;
+  return rows;
+}
+
+/* ---------- itens e totais ---------- */
+const ativoNoMes = (item, ym) => item.inicio <= ym && (!item.fim || ym <= item.fim);
+const rendasDoMes = ym => db.rendas.filter(r => ativoNoMes(r, ym));
+const fixasDoMes = ym => db.fixas.filter(f => ativoNoMes(f, ym));
+
+function todasParcelas() {
+  const lista = [];
+  db.compras.forEach(c => {
+    for (let i = 0; i < c.n; i++) {
+      lista.push({ c, i, venc: vencimento(c, i), valor: valorParcela(c, i), key: c.id + '|' + i });
+    }
+  });
+  return lista.sort((a, b) => a.venc.localeCompare(b.venc));
+}
+
+function itensMes(ym) {
+  const itens = [];
+  fixasDoMes(ym).forEach(f => itens.push({
+    tipo: 'Fixa', key: 'F|' + f.id + '|' + ym, desc: f.nome, detalhe: '',
+    venc: f.dia ? ymDia(ym, f.dia) : '', devido: f.valor, quitar: f.valor, juros: 0 }));
+  todasParcelas().filter(p => p.venc.slice(0, 7) === ym).forEach(p => itens.push({
+    tipo: 'Parcela', key: p.key, desc: p.c.descricao, detalhe: `${p.i + 1}/${p.c.n}`,
+    venc: p.venc, devido: p.valor, quitar: p.valor, juros: 0 }));
+  db.agiotas.forEach(d => {
+    const row = ledgerAgiota(d).find(x => x.ym === ym);
+    if (!row) return;
+    itens.push({ tipo: 'Agiota', key: 'A|' + d.id + '|' + ym, desc: d.nome,
+      detalhe: `juros ${brl.format(row.juros)}`,
+      venc: d.dia ? ymDia(ym, d.dia) : '', devido: row.devido, quitar: row.quitar,
+      juros: row.juros, sem: row.sem });
+  });
+  return itens.map(it => {
+    const pago = pagoDe(it.key, it.devido);
+    return { ...it, pago, restante: Math.max(0, round2(it.devido - pago)) };
+  }).sort((a, b) => (a.venc || '9').localeCompare(b.venc || '9'));
+}
+
+function totais(ym) {
+  const it = itensMes(ym);
+  const soma = (tipo, f) => it.filter(i => i.tipo === tipo).reduce((s, i) => s + f(i), 0);
+  const renda = rendasDoMes(ym).reduce((s, r) => s + r.valor, 0);
+  const fixas = soma('Fixa', i => i.devido);
+  const parcelas = soma('Parcela', i => i.devido);
+  const agiota = soma('Agiota', i => i.devido);
+  const comprom = fixas + parcelas + agiota;
+  const pago = it.reduce((s, i) => s + i.pago, 0);
+  const aPagar = it.reduce((s, i) => s + i.restante, 0);
+  return {
+    renda, fixas, parcelas, agiota, comprom, pago, aPagar,
+    saldo: renda - comprom,
+    pct: renda > 0 ? comprom / renda * 100 : 0,
+    itens: it
+  };
+}
+
+/* ---------- cadastros ---------- */
+function addRenda() {
+  const nome = v('r-nome'), valor = parseFloat(v('r-valor'));
+  const dia = parseInt(v('r-dia'), 10) || null;
+  const inicio = v('r-inicio') || mesAtual, fim = v('r-fim') || null;
+  if (!nome) return toast('Informe a descrição da renda.');
+  if (!(valor > 0)) return toast('Informe um valor líquido válido.');
+  if (fim && fim < inicio) return toast('O fim não pode ser antes do início.');
+  db.rendas.push({ id: uid(), nome, tipo: $('r-tipo').value, valor: round2(valor), dia, inicio, fim });
+  ['r-nome', 'r-valor', 'r-dia', 'r-fim'].forEach(id => $(id).value = '');
+  registrarLog('criar', 'renda', nome, round2(valor), {});
+  render(); toast('Renda adicionada.');
+}
+
+function addFixa() {
+  const nome = v('f-nome'), valor = parseFloat(v('f-valor'));
+  const dia = parseInt(v('f-dia'), 10) || null;
+  const inicio = v('f-inicio') || mesAtual, fim = v('f-fim') || null;
+  if (!nome) return toast('Informe a descrição.');
+  if (!(valor > 0)) return toast('Informe um valor válido.');
+  if (fim && fim < inicio) return toast('O fim não pode ser antes do início.');
+  db.fixas.push({ id: uid(), nome, valor: round2(valor), dia, inicio, fim });
+  ['f-nome', 'f-valor', 'f-dia', 'f-fim'].forEach(id => $(id).value = '');
+  registrarLog('criar', 'fixa', nome, round2(valor), { dia, inicio, fim });
+  render(); toast('Despesa fixa adicionada.');
+}
+
+function addCompra() {
+  const desc = v('c-desc'), valor = parseFloat(v('c-valor'));
+  const n = parseInt(v('c-n'), 10), primeira = v('c-primeira');
+  if (!desc) return toast('Informe a descrição.');
+  if (!(valor > 0)) return toast('Informe o valor total.');
+  if (!(n >= 1 && n <= 120)) return toast('Parcelas devem estar entre 1 e 120.');
+  if (!primeira) return toast('Informe a data da 1ª parcela.');
+  db.compras.push({ id: uid(), descricao: desc, valor: round2(valor), n, primeira });
+  ['c-desc', 'c-valor'].forEach(id => $(id).value = '');
+  $('c-n').value = 1;
+  registrarLog('criar', 'compra', desc, round2(valor), { parcelas: n, primeira });
+  render(); toast('Compra cadastrada.');
+}
+
+function addAgiota() {
+  const nome = v('a-nome'), principal = parseFloat(v('a-principal')), taxa = parseFloat(v('a-taxa'));
+  const inicio = v('a-inicio') || mesAtual, dia = parseInt(v('a-dia'), 10) || null, meta = v('a-meta') || '';
+  if (!nome) return toast('Informe o nome do credor.');
+  if (!(principal > 0)) return toast('Informe o valor emprestado.');
+  if (!(taxa >= 0)) return toast('Informe a taxa de juros.');
+  db.agiotas.push({ id: uid(), nome, principal: round2(principal), taxa, inicio, dia, meta });
+  ['a-nome', 'a-principal', 'a-taxa', 'a-dia', 'a-meta'].forEach(id => $(id).value = '');
+  registrarLog('criar', 'agiota', nome, round2(principal), { taxa, inicio, quitar_ate: meta });
+  render(); toast('Dívida cadastrada.');
+}
+
+function setMeta(id, val) {
+  const d = db.agiotas.find(x => x.id === id);
+  if (!d) return;
+  d.meta = val || '';
+  registrarLog('editar', 'agiota', d.nome, null, { quitar_ate: d.meta });
+  render();
+}
+
+// Dois cliques para remover (confirm() não funciona em páginas publicadas)
+function remover(lista, id, btn) {
+  if (btn && btn.dataset.ok !== '1') {
+    btn.dataset.ok = '1'; btn.textContent = 'Confirmar';
+    setTimeout(() => { btn.dataset.ok = ''; btn.textContent = 'Remover'; }, 3000);
+    return;
+  }
+  const alvo = db[lista].find(x => x.id === id);
+  db[lista] = db[lista].filter(x => x.id !== id);
+  const pre = lista === 'compras' ? id + '|' : lista === 'fixas' ? 'F|' + id + '|' : lista === 'agiotas' ? 'A|' + id + '|' : null;
+  if (pre) Object.keys(db.pagos).forEach(k => { if (k.startsWith(pre)) delete db.pagos[k]; });
+  if (alvo) registrarLog('excluir', lista, alvo.nome || alvo.descricao || '', alvo.valor ?? alvo.principal ?? null, {});
+  render(); toast('Removido.');
+}
+
+/* ---------- renderização ---------- */
+function tabela(headers, linhas, vazio) {
+  if (!linhas.length) return `<div class="empty">${vazio}</div>`;
+  const th = headers.map(h => `<th class="${h.num ? 'num' : ''}">${h.t}</th>`).join('');
+  const tr = linhas.map(l => `<tr class="${l.cls || ''}">${l.cells.map((c, i) => `<td class="${headers[i].num ? 'num' : ''} ${l.cellCls?.[i] || ''}">${c}</td>`).join('')}</tr>`).join('');
+  return `<table><thead><tr>${th}</tr></thead><tbody>${tr}</tbody></table>`;
+}
+const card = (lbl, val, cls = '') => `<div class="card"><div class="lbl">${lbl}</div><div class="val ${cls}">${val}</div></div>`;
+
+function renderResumo(ym) {
+  const t = totais(ym);
+  $('cards').innerHTML = [
+    card('Renda líquida', brl.format(t.renda), 'ok'),
+    card('Fixas', brl.format(t.fixas)),
+    card('Parcelas', brl.format(t.parcelas)),
+    card('Agiotas', brl.format(t.agiota)),
+    card('Saldo previsto', brl.format(t.saldo), t.saldo >= 0 ? 'ok' : 'bad'),
+    card('Já pago', brl.format(t.pago)),
+    card('Ainda a pagar', brl.format(t.aPagar), t.aPagar > 0.005 ? 'bad' : 'ok'),
+    `<div class="card"><div class="lbl">Comprometido da renda</div><div class="val">${t.renda ? t.pct.toFixed(1) + '%' : '–'}</div><div class="bar"><span style="width:${Math.min(t.pct, 100)}%;${t.pct > 100 ? 'background:var(--bad)' : ''}"></span></div></div>`
+  ].join('');
+
+  $('lista-contas').innerHTML = tabela(
+    [{ t: 'Tipo' }, { t: 'Descrição' }, { t: 'Detalhe' }, { t: 'Venc.' }, { t: 'Devido', num: true }, { t: 'Pago' }, { t: 'Restante', num: true }, { t: 'Status' }, { t: '' }],
+    t.itens.map(it => {
+      const [txt, cls] = statusDe(it);
+      const acoes = `<button class="ghost" onclick="setPago('${it.key}','${it.quitar}')">Quitar</button>` +
+        (it.tipo === 'Agiota' ? ` <button class="ghost" onclick="setPago('${it.key}','${it.juros}')">Só juros</button>` : '');
+      return {
+        cls: it.tipo === 'Agiota' ? 'agiota' : (it.restante <= 0.005 && it.devido > 0 ? 'pago' : ''),
+        cells: [esc(it.tipo), esc(it.desc), esc(it.detalhe), fmtData(it.venc), brl.format(it.devido),
+          inputPago(it.key, it.pago), brl.format(it.restante), `<span class="${cls}">${txt}</span>`, acoes]
+      };
+    }),
+    'Nenhuma conta neste mês.');
+}
+
+function renderRendas() {
+  $('lista-rendas').innerHTML = tabela(
+    [{ t: 'Descrição' }, { t: 'Tipo' }, { t: 'Dia' }, { t: 'Vigência' }, { t: 'Líquido', num: true }, { t: '' }],
+    db.rendas.slice().sort((a, b) => a.inicio.localeCompare(b.inicio)).map(r => ({
+      cells: [esc(r.nome), esc(r.tipo), r.dia || '–', `${fmtMes(r.inicio)} → ${fmtMes(r.fim)}`, brl.format(r.valor),
+        `<button class="ghost" onclick="remover('rendas','${r.id}',this)">Remover</button>`]
+    })),
+    'Nenhuma renda cadastrada.');
+}
+
+function renderFixas() {
+  $('lista-fixas').innerHTML = tabela(
+    [{ t: 'Descrição' }, { t: 'Dia' }, { t: 'Vigência' }, { t: 'Valor', num: true }, { t: '' }],
+    db.fixas.map(f => ({
+      cells: [esc(f.nome), f.dia || '–', `${fmtMes(f.inicio)} → ${fmtMes(f.fim)}`, brl.format(f.valor),
+        `<button class="ghost" onclick="remover('fixas','${f.id}',this)">Remover</button>`]
+    })),
+    'Nenhuma despesa fixa cadastrada.');
+}
+
+function renderParcelas() {
+  $('lista-compras').innerHTML = tabela(
+    [{ t: 'Descrição' }, { t: 'Total', num: true }, { t: 'Parcelas' }, { t: 'Valor/parcela', num: true }, { t: 'Pago', num: true }, { t: '' }],
+    db.compras.map(c => {
+      const pago = todasParcelas().filter(p => p.c.id === c.id).reduce((s, p) => s + pagoDe(p.key, p.valor), 0);
+      return {
+        cells: [esc(c.descricao), brl.format(c.valor), `${c.n}x (1ª em ${fmtData(c.primeira)})`,
+          brl.format(valorParcela(c, 0)), brl.format(pago),
+          `<button class="ghost" onclick="remover('compras','${c.id}',this)">Remover</button>`]
+      };
+    }),
+    'Nenhuma compra parcelada cadastrada.');
+
+  $('cronograma').innerHTML = tabela(
+    [{ t: 'Compra' }, { t: 'Parcela' }, { t: 'Vencimento' }, { t: 'Valor', num: true }, { t: 'Pago' }, { t: 'Restante', num: true }, { t: '' }],
+    todasParcelas().map(p => {
+      const pago = pagoDe(p.key, p.valor);
+      const restante = Math.max(0, round2(p.valor - pago));
+      const atrasado = restante > 0.005 && p.venc < hojeISO;
+      return {
+        cls: restante <= 0.005 ? 'pago' : '',
+        cellCls: { 2: atrasado ? 'venc-atraso' : '' },
+        cells: [esc(p.c.descricao), `${p.i + 1}/${p.c.n}`, fmtData(p.venc), brl.format(p.valor),
+          inputPago(p.key, pago), brl.format(restante),
+          `<button class="ghost" onclick="setPago('${p.key}','${p.valor}')">Quitar</button>`]
+      };
+    }),
+    'Cadastre uma compra para ver o cronograma.');
+}
+
+function renderAgiotas() {
+  if (!db.agiotas.length) {
+    $('lista-agiotas').innerHTML = '<div class="panel"><div class="empty">Nenhuma dívida cadastrada.</div></div>';
+    return;
+  }
+  $('lista-agiotas').innerHTML = db.agiotas.map(d => {
+    const rows = ledgerAgiota(d);
+    const r = (Number(d.taxa) || 0) / 100;
+    const atual = rows.find(x => x.ym === mesAtual);
+    const jurosMes = atual ? atual.juros : round2(rows.saldoInicio * r);
+    const jurosTotais = rows.reduce((s, x) => s + x.juros, 0);
+    const metaYM = rows.metaYM;
+
+    let planoTxt;
+    if (!metaYM) {
+      planoTxt = `Sem data de quitação. Pagando só os juros, o principal não cai e os juros de <b>${brl.format(jurosMes)}</b> se repetem todo mês.`;
+    } else if (metaYM < mesAtual) {
+      planoTxt = `A data de quitação já passou. Para quitar agora, pague <b>${brl.format(rows.plano)}</b>.`;
+    } else {
+      planoTxt = `Para quitar até <b>${fmtData(d.meta)}</b>, pague <b>${brl.format(rows.plano)}</b> por mês durante ${rows.n} mês(es), total de ${brl.format(round2(rows.plano * rows.n))}.`;
+    }
+
+    const linhas = rows.map(x => {
+      const devidoOk = x.devido > 0.005;
+      let st;
+      if (x.rec !== undefined) st = x.rec >= x.devido - 0.005 ? ['Pago', 'ok'] : ['Parcial', ''];
+      else if (!devidoOk) st = ['—', ''];
+      else st = x.ym < mesAtual ? ['Sem registro', 'bad'] : ['Planejado', ''];
+      const key = 'A|' + d.id + '|' + x.ym;
+      return {
+        cls: x.ym === mesAtual ? 'agiota' : '',
+        cells: [fmtMes(x.ym), brl.format(x.saldoIni), brl.format(x.juros), brl.format(x.devido),
+          inputPago(key, x.rec || 0), brl.format(x.saldoFim), `<span class="${st[1]}">${st[0]}</span>`,
+          `<button class="ghost" onclick="setPago('${key}','${x.juros}')">Só juros</button> ` +
+          `<button class="ghost" onclick="setPago('${key}','${x.quitar}')">Quitar</button>`]
+      };
+    });
+
+    return `
+    <div class="panel">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px">
+        <div>
+          <h2 style="margin:0">${esc(d.nome)}</h2>
+          <div class="empty" style="padding:4px 0 0">Emprestado ${brl.format(d.principal)} · ${d.taxa}% ao mês · desde ${fmtMes(d.inicio)}${d.dia ? ` · vence dia ${d.dia}` : ''}</div>
+        </div>
+        <button class="ghost" onclick="remover('agiotas','${d.id}',this)">Remover</button>
+      </div>
+      <div class="grid" style="margin-top:14px">
+        ${card('Saldo devedor (início do plano)', brl.format(rows.saldoInicio), 'bad')}
+        ${card('Juros do mês', brl.format(jurosMes))}
+        ${card(metaYM ? 'Pagamento mensal p/ quitar' : 'Pagamento mensal (só juros)', brl.format(metaYM ? rows.plano : jurosMes), 'ok')}
+        ${card('Juros no período exibido', brl.format(round2(jurosTotais)))}
+      </div>
+      <label style="margin-top:14px;max-width:260px">Quitar até (data)
+        <input type="date" value="${d.meta || ''}" onchange="setMeta('${d.id}',this.value)">
+      </label>
+      <div class="plano">${planoTxt}</div>
+      <div class="table-wrap">${tabela(
+        [{ t: 'Mês' }, { t: 'Saldo inicial', num: true }, { t: 'Juros', num: true }, { t: 'Devido', num: true }, { t: 'Pago' }, { t: 'Saldo após', num: true }, { t: 'Status' }, { t: '' }],
+        linhas, 'Sem meses para exibir.')}</div>
+      <p class="empty" style="margin:10px 0 0">Pago menor que os juros: a diferença entra no saldo devedor. Pago maior que os juros: o excedente reduz o principal. Meses sem registro até o mês atual contam como nada pago.</p>
+    </div>`;
+  }).join('');
+}
+
+function renderProjecao() {
+  const linhas = [];
+  for (let k = 0; k < 12; k++) {
+    const ym = addMeses(mesAtual, k);
+    const t = totais(ym);
+    linhas.push({
+      cells: [fmtMes(ym), brl.format(t.renda), brl.format(t.fixas), brl.format(t.parcelas), brl.format(t.agiota),
+        `<span class="${t.saldo >= 0 ? 'ok' : 'bad'}">${brl.format(t.saldo)}</span>`]
+    });
+  }
+  $('tabela-projecao').innerHTML = tabela(
+    [{ t: 'Mês' }, { t: 'Renda', num: true }, { t: 'Fixas', num: true }, { t: 'Parcelas', num: true }, { t: 'Agiotas', num: true }, { t: 'Saldo', num: true }],
+    linhas, '');
+}
+
+function render() {
+  const ym = $('mes').value || mesAtual;
+  renderResumo(ym);
+  renderRendas();
+  renderFixas();
+  renderParcelas();
+  renderAgiotas();
+  renderProjecao();
+  renderUsuarios();
+  renderHistorico();
+}
+
+/* ---------- navegação e início ---------- */
+document.querySelectorAll('nav button').forEach(btn => btn.onclick = () => {
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b === btn));
+  document.querySelectorAll('.tab').forEach(s => s.classList.toggle('on', s.id === 'tab-' + btn.dataset.tab));
+});
+
+carregarUsuarios();
+$('mes').value = mesAtual;
+$('mes').onchange = render;
+$('r-inicio').value = mesAtual;
+$('f-inicio').value = mesAtual;
+$('a-inicio').value = mesAtual;
+$('c-primeira').value = hojeISO;
+render();
+sincronizarPendentes(false);
+</script>
+</body>
+</html>

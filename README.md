@@ -1,0 +1,25 @@
+# Gestor Financeiro
+
+App pessoal de finanças em uma única página HTML (`index.html`).
+
+## Funcionalidades
+- Várias rendas líquidas por usuário (salários, freelas, 13º).
+- Despesas fixas com vigência.
+- Compras parceladas com cronograma e datas de vencimento.
+- Pagamentos parciais em contas, parcelas e agiotas.
+- Dívidas com agiotas: juros mensais, pagamento só de juros ou quitação, e plano de quitação por data.
+- Perfis de usuário separados.
+- Histórico de movimentações, enviado à tabela `movimentacoes_log` no Supabase.
+
+## Como rodar
+1. Abra `index.html` no navegador, ou publique a pasta no GitHub Pages.
+2. Os dados ficam no `localStorage` do navegador (um conjunto por usuário).
+3. Cada movimentação também é enviada ao Supabase. Se o envio falhar (sem internet, por exemplo), ela fica marcada como "Pendente" e é reenviada na próxima abertura ou pelo botão "Sincronizar pendentes".
+
+## Supabase
+Crie a tabela com o SQL em `supabase/migrations/20261210000000_movimentacoes_log.sql`.
+
+As constantes `SB.url` e `SB.key` estão no topo do script. A chave usada é a publicável (`sb_publishable_...`), que é feita para uso no navegador.
+
+## Segurança
+O app não tem login. Qualquer pessoa com acesso ao arquivo ou à chave publicável consegue ler e gravar o log. Não use para dados que não possam ser vistos por outras pessoas, a menos que se adicione autenticação (Supabase Auth) e políticas de RLS por usuário.
