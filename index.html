@@ -10,7 +10,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Finanças">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="icon" type="image/png" sizes="512x512" href="icons/icon-512.png">
 <meta name="claude:search" content="Gestor financeiro pessoal em português: várias rendas líquidas, despesas fixas, compras parceladas com vencimentos, pagamentos parciais, dívidas com agiotas (juros ou juros e principal) e planejamento de quitação por data.">
 <style>
 :root{--bg:#f4f6fb;--card:#fff;--text:#1d2433;--muted:#6b7280;--accent:#2563eb;--ok:#15803d;--bad:#dc2626;--border:#e3e7ef;--soft:#f1f5ff;color-scheme:light}
@@ -52,11 +52,85 @@ tr.agiota td:first-child{border-left:3px solid var(--bad)}
 .plano{background:var(--soft);border-radius:10px;padding:12px 14px;margin:14px 0;font-size:14px;line-height:1.5}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:1}
+
+/* ---------- Logo e responsividade ---------- */
+img.logo{height:44px;width:auto;border-radius:10px;display:block;flex-shrink:0}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.brand h1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.login-logo{display:block;width:150px;max-width:60%;height:auto;margin:0 auto 6px;border-radius:18px}
+.login-title{text-align:center;margin:0;font-size:20px}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{overflow-x:hidden}
+img,svg{max-width:100%}
+input,select,button{max-width:100%}
+header{flex-wrap:nowrap}
+header > label{flex-shrink:0}
+#tela-login > div{width:100%}
+
+/* Celular (até 720px) */
+@media (max-width:720px){
+  header{position:sticky;padding:10px 12px;padding-top:calc(10px + env(safe-area-inset-top,0px));flex-wrap:wrap;gap:8px}
+  .brand{flex:1;min-width:0}
+  img.logo{height:36px;border-radius:8px}
+  .brand h1{font-size:16px}
+  #info-sessao{display:none}
+  nav{padding:8px 10px}
+  nav button{padding:7px 12px;font-size:13px}
+  main{padding:12px}
+  .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .card{padding:10px 12px;min-width:0}
+  .lbl{font-size:11px}
+  .val{font-size:17px;overflow-wrap:anywhere}
+  .panel{padding:12px;border-radius:10px}
+  h2{font-size:15px;margin:18px 0 8px}
+  .form{grid-template-columns:1fr;gap:8px}
+  .form > button.primary{width:100%}
+  input,select{font-size:16px}           /* evita zoom automático no iOS */
+  th,td{padding:7px 6px;font-size:13px}
+  .plano{font-size:13px}
+  .toast{max-width:calc(100% - 32px);text-align:center;bottom:calc(16px + env(safe-area-inset-bottom,0px))}
+  #banner-instalar{left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom,0px))}
+}
+
+/* Celular pequeno (até 380px) */
+@media (max-width:380px){
+  .grid{grid-template-columns:1fr}
+  .val{font-size:16px}
+  img.logo{height:30px}
+  .brand h1{font-size:15px}
+  nav button{padding:6px 10px;font-size:12px}
+  .login-logo{width:120px}
+}
+
+/* Tablet (721px a 1023px) */
+@media (min-width:721px) and (max-width:1023px){
+  .grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .form{grid-template-columns:repeat(2,minmax(0,1fr))}
+  main{padding:18px}
+}
+
+/* Desktop grande */
+@media (min-width:1024px){
+  img.logo{height:52px}
+  .brand h1{font-size:20px}
+  main{padding:28px}
+  .grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+
+/* Telas muito largas: limita a largura do conteúdo */
+@media (min-width:1600px){
+  main{max-width:1400px}
+}
+
+/* Preferência do sistema por movimento reduzido */
+@media (prefers-reduced-motion: reduce){
+  *{transition:none !important}
+}
 </style>
 </head>
 <body>
 <header>
-  <h1>💰 Gestor Financeiro</h1>
+  <div class="brand"><img src="icons/logo.png" alt="Gestor Financeiro By Sid" class="logo"><h1>Gestor Financeiro</h1></div>
   <span id="info-sessao" style="font-size:13px;color:var(--muted)"></span>
   <button class="ghost" onclick="sair()">Sair</button>
   <label style="flex-direction:row;align-items:center;gap:8px">Mês <input type="month" id="mes"></label>
@@ -199,7 +273,7 @@ tr.agiota td:first-child{border-left:3px solid var(--bad)}
 
 <div id="tela-login" style="display:none;position:fixed;inset:0;z-index:100;background:var(--bg);align-items:center;justify-content:center;padding:20px;overflow:auto">
   <div style="width:100%;max-width:380px;background:var(--card);border:1px solid var(--border);border-radius:16px;padding:24px">
-    <h1 style="text-align:center;margin:0">💰 Gestor Financeiro</h1>
+    <img src="icons/logo.png" alt="Gestor Financeiro By Sid" class="login-logo"><h1 class="login-title">Gestor Financeiro</h1>
     <div style="display:flex;gap:8px;margin:18px 0">
       <button id="aba-entrar" class="primary" style="flex:1" onclick="mostrarAbaLogin('entrar')">Entrar</button>
       <button id="aba-criar" class="ghost" style="flex:1" onclick="mostrarAbaLogin('criar')">Nova organização</button>
