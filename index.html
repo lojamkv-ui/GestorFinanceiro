@@ -280,7 +280,7 @@ header > label{flex-shrink:0}
     <div class="panel">
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between">
         <h2 style="margin:0">Movimentações do usuário atual</h2>
-        <button class="ghost" onclick="sincronizarPendentes(true)">Sincronizar pendentes</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="ghost" onclick="testarConexao()">Testar conexão</button><button class="ghost" onclick="sincronizarPendentes(true)">Sincronizar pendentes</button></div>
       </div>
       <p class="empty" id="hist-status" style="margin:8px 0 0"></p>
       <div class="table-wrap" id="lista-historico" style="margin-top:10px"></div>
@@ -385,20 +385,45 @@ function registrarLog(acao, entidade, descricao, valor, detalhes) {
 
 async function enviarLog(log) {
   if (!SB.url || !SB.key) return false;
-  const { id, sincronizado, ...corpo } = log;   // o id no Supabase é gerado pelo banco
+  const { id, sincronizado, erro, ...corpo } = log;   // o id no Supabase é gerado pelo banco
   try {
     const r = await fetch(`${SB.url}/rest/v1/${SB.tabela}`, {
       method: 'POST',
       headers: { apikey: SB.key, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
       body: JSON.stringify(corpo)
     });
-    log.sincronizado = r.ok;
+    if (r.ok) {
+      log.sincronizado = true; delete log.erro;
+    } else {
+      log.sincronizado = false;
+      log.erro = `HTTP ${r.status}: ${(await r.text()).slice(0, 160)}`;
+      console.error('Supabase recusou o log:', log.erro);
+    }
   } catch (e) {
     log.sincronizado = false;
+    log.erro = 'Sem conexão: ' + e.message;
+    console.error('Falha ao enviar ao Supabase:', e);
   }
   if (db.logs && db.logs.includes(log)) salvar();
   renderHistorico();
   return log.sincronizado;
+}
+
+// Testa a conexão com a tabela e mostra o resultado na aba Histórico
+async function testarConexao() {
+  const st = $('hist-status');
+  st.textContent = 'Testando conexão com o Supabase...';
+  try {
+    const r = await fetch(`${SB.url}/rest/v1/${SB.tabela}?select=id&limit=1`, { headers: { apikey: SB.key } });
+    const corpo = await r.text();
+    st.textContent = r.ok
+      ? `Conexão OK (HTTP ${r.status}). A tabela respondeu.`
+      : `Erro HTTP ${r.status}: ${corpo.slice(0, 200)}`;
+    if (!r.ok) console.error('Teste de conexão:', r.status, corpo);
+  } catch (e) {
+    st.textContent = 'Sem conexão com o Supabase: ' + e.message;
+    console.error('Teste de conexão:', e);
+  }
 }
 
 async function sincronizarPendentes(manual) {
@@ -625,7 +650,7 @@ function renderHistorico() {
         new Date(l.created_at).toLocaleString('pt-BR'),
         esc(l.acao), esc(l.entidade), esc(l.descricao),
         l.valor == null ? '–' : brl.format(l.valor),
-        l.sincronizado ? '<span class="ok">Enviado</span>' : '<span class="bad">Pendente</span>'
+        l.sincronizado ? '<span class="ok">Enviado</span>' : `<span class="bad">Pendente</span>${l.erro ? `<div class="empty" style="font-size:12px">${esc(l.erro)}</div>` : ''}`
       ]
     })),
     'Nenhuma movimentação ainda.');
