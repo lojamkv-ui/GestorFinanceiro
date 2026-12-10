@@ -23,3 +23,13 @@ As constantes `SB.url` e `SB.key` estão no topo do script. A chave usada é a p
 
 ## Segurança
 O app não tem login. Qualquer pessoa com acesso ao arquivo ou à chave publicável consegue ler e gravar o log. Não use para dados que não possam ser vistos por outras pessoas, a menos que se adicione autenticação (Supabase Auth) e políticas de RLS por usuário.
+
+## Instalar no Android
+O app é um PWA: pode ser instalado sem passar pela Play Store.
+
+1. Ative o GitHub Pages: *Settings → Pages → Deploy from branch → main / root*.
+2. Abra no Chrome do Android: `https://lojamkv-ui.github.io/GestorFinanceiro/`
+3. Toque em "Instalar" no aviso da tela, ou em **⋮ → Instalar app** (ou "Adicionar à tela inicial").
+4. O app abre em tela cheia, como um aplicativo. Depois da primeira visita, funciona sem internet (o envio ao Supabase fica pendente até a conexão voltar).
+
+Para gerar um APK/AAB para a Play Store, use https://www.pwabuilder.com com a URL acima.

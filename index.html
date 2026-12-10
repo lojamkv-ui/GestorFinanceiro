@@ -4,6 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Gestor Financeiro</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#2563eb">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Finanças">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
 <meta name="claude:search" content="Gestor financeiro pessoal em português: várias rendas líquidas, despesas fixas, compras parceladas com vencimentos, pagamentos parciais, dívidas com agiotas (juros ou juros e principal) e planejamento de quitação por data.">
 <style>
 :root{--bg:#f4f6fb;--card:#fff;--text:#1d2433;--muted:#6b7280;--accent:#2563eb;--ok:#15803d;--bad:#dc2626;--border:#e3e7ef;--soft:#f1f5ff;color-scheme:light}
@@ -186,6 +193,11 @@ tr.agiota td:first-child{border-left:3px solid var(--bad)}
 </main>
 
 <div class="toast" id="toast"></div>
+<div id="banner-instalar" style="display:none;position:fixed;left:12px;right:12px;bottom:12px;z-index:20;background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px 14px;box-shadow:0 6px 24px rgba(0,0,0,.18);align-items:center;gap:10px">
+  <div style="flex:1;font-size:14px">Instale o app na tela inicial do celular.</div>
+  <button class="ghost" onclick="fecharBanner()">Agora não</button>
+  <button class="primary" onclick="instalarApp()">Instalar</button>
+</div>
 
 <script>
 const KEY = 'gestor-financeiro-v1';
@@ -822,6 +834,29 @@ $('a-inicio').value = mesAtual;
 $('c-primeira').value = hojeISO;
 render();
 sincronizarPendentes(false);
+
+// ---------- PWA: instalação e service worker ----------
+let promptInstalacao = null;
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  promptInstalacao = e;
+  if (!localStorage.getItem('gestor-financeiro-banner-fechado')) $('banner-instalar').style.display = 'flex';
+});
+window.addEventListener('appinstalled', () => { promptInstalacao = null; fecharBanner(); toast('App instalado.'); });
+function fecharBanner() {
+  $('banner-instalar').style.display = 'none';
+  try { localStorage.setItem('gestor-financeiro-banner-fechado', '1'); } catch (e) {}
+}
+async function instalarApp() {
+  if (!promptInstalacao) return toast('Use o menu do navegador: "Instalar app".');
+  promptInstalacao.prompt();
+  await promptInstalacao.userChoice;
+  promptInstalacao = null;
+  fecharBanner();
+}
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
 </script>
 </body>
 </html>
