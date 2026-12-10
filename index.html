@@ -126,14 +126,42 @@ header > label{flex-shrink:0}
 @media (prefers-reduced-motion: reduce){
   *{transition:none !important}
 }
+
+/* ---------- Menu do logo (celular) ---------- */
+.brand-btn{background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer;text-align:left}
+.menu-mobile{display:none}
+.btn-sair{background:#dc2626;color:#fff;border:0;border-radius:8px;padding:12px;font:inherit;font-weight:600;cursor:pointer;width:100%}
+.btn-sair:hover{background:#b91c1c}
+.menu-linha{display:flex;justify-content:space-between;gap:12px;font-size:14px;color:var(--muted);min-width:0}
+.menu-linha b{color:var(--text);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+
+@media (max-width:720px){
+  header{position:sticky}
+  .brand-btn{flex:1;min-width:0}
+  .sair-desk{display:none !important}
+  .mes-label{width:100%;justify-content:space-between}
+  .mes-label input{flex:1;min-width:0;width:auto}
+  .menu-mobile{position:absolute;top:100%;left:12px;right:12px;z-index:30;background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px;box-shadow:0 8px 24px rgba(0,0,0,.2);flex-direction:column;gap:10px}
+  .menu-mobile.aberto{display:flex}
+}
+@media (min-width:721px){
+  .menu-mobile{display:none !important}
+}
 </style>
 </head>
 <body>
 <header>
-  <div class="brand"><img src="icons/logo.png" alt="Gestor Financeiro By Sid" class="logo"><h1>Gestor Financeiro</h1></div>
+  <button id="btn-menu" class="brand brand-btn" onclick="toggleMenuMobile()" aria-expanded="false" aria-controls="menu-mobile">
+    <img src="icons/logo.png" alt="Gestor Financeiro By Sid" class="logo"><h1>Gestor Financeiro</h1>
+  </button>
   <span id="info-sessao" style="font-size:13px;color:var(--muted)"></span>
-  <button class="ghost" onclick="sair()">Sair</button>
-  <label style="flex-direction:row;align-items:center;gap:8px">Mês <input type="month" id="mes"></label>
+  <button class="ghost sair-desk" onclick="sair()">Sair</button>
+  <label class="mes-label" style="flex-direction:row;align-items:center;gap:8px">Mês <input type="month" id="mes"></label>
+  <div id="menu-mobile" class="menu-mobile">
+    <div class="menu-linha"><span>Organização</span><b id="m-org"></b></div>
+    <div class="menu-linha"><span>Usuário</span><b id="m-user"></b></div>
+    <button class="btn-sair" onclick="sair()">Sair</button>
+  </div>
 </header>
 <nav>
   <button data-tab="resumo" class="on">Resumo</button>
@@ -486,9 +514,23 @@ function iniciarSessao(u) {
   carregarDados();
   $('tela-login').style.display = 'none';
   $('info-sessao').textContent = `${orgAtual.nome} · ${u.nome}`;
+  $('m-org').textContent = orgAtual.nome;
+  $('m-user').textContent = u.nome;
   render();
   sincronizarPendentes(false);
 }
+
+function toggleMenuMobile() {
+  const aberto = $('menu-mobile').classList.toggle('aberto');
+  $('btn-menu').setAttribute('aria-expanded', String(aberto));
+}
+// Fecha o menu ao tocar fora dele
+document.addEventListener('click', e => {
+  if (!e.target.closest('#btn-menu, #menu-mobile')) {
+    $('menu-mobile').classList.remove('aberto');
+    $('btn-menu').setAttribute('aria-expanded', 'false');
+  }
+});
 
 function sair() {
   salvar();
