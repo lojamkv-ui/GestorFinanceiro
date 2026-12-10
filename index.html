@@ -57,7 +57,8 @@ tr.agiota td:first-child{border-left:3px solid var(--bad)}
 <body>
 <header>
   <h1>💰 Gestor Financeiro</h1>
-  <select id="seletor-usuario" onchange="trocarUsuario(this.value)" style="font:inherit;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text)"></select>
+  <span id="info-sessao" style="font-size:13px;color:var(--muted)"></span>
+  <button class="ghost" onclick="sair()">Sair</button>
   <label style="flex-direction:row;align-items:center;gap:8px">Mês <input type="month" id="mes"></label>
 </header>
 <nav>
@@ -154,23 +155,27 @@ tr.agiota td:first-child{border-left:3px solid var(--bad)}
   <!-- USUÁRIOS -->
   <section id="tab-usuarios" class="tab">
     <div class="panel">
-      <h2 style="margin-top:0">Novo usuário</h2>
-      <p class="empty" style="margin:0 0 12px">Cada usuário tem seus próprios dados. Ao criar, o app troca para ele.</p>
+      <h2 style="margin-top:0">Organização: <span id="org-nome"></span></h2>
+      <div class="table-wrap" id="lista-usuarios"></div>
+    </div>
+    <div class="panel" id="form-novo-usuario">
+      <h2 style="margin-top:0">Cadastrar usuário na organização</h2>
+      <p class="empty" style="margin:0 0 12px">Somente administradores cadastram e removem usuários. Cada usuário tem seus próprios dados.</p>
       <div class="form">
         <label>Nome<input id="u-nome" placeholder="Ex.: Maria"></label>
-        <button class="primary" onclick="criarUsuario()">Criar usuário</button>
+        <label>Usuário (login)<input id="u-login" placeholder="Ex.: maria"></label>
+        <label>Senha inicial (mín. 6)<input id="u-senha" type="password" autocomplete="new-password"></label>
+        <button class="primary" onclick="adicionarUsuario()">Cadastrar</button>
       </div>
     </div>
-    <div class="panel"><div class="table-wrap" id="lista-usuarios"></div></div>
     <div class="panel">
-      <h2 style="margin-top:0">Usuário atual</h2>
+      <h2 style="margin-top:0">Alterar minha senha</h2>
       <div class="form">
-        <label>Renomear<input id="u-renomear" placeholder="Novo nome"></label>
-        <button class="primary" onclick="renomearUsuario()">Salvar nome</button>
+        <label>Senha atual<input id="p-atual" type="password" autocomplete="current-password"></label>
+        <label>Nova senha (mín. 6)<input id="p-nova" type="password" autocomplete="new-password"></label>
+        <button class="primary" onclick="alterarMinhaSenha()">Alterar senha</button>
       </div>
-      <p style="margin:14px 0 0"><button class="ghost" onclick="excluirUsuario(this)">Excluir usuário atual</button></p>
     </div>
-    <p class="empty">Os perfis não têm senha e ficam neste navegador. Quem tiver acesso ao aparelho vê todos os usuários. Não é uma proteção de segurança.</p>
   </section>
 
   <!-- HISTÓRICO -->
@@ -191,6 +196,32 @@ tr.agiota td:first-child{border-left:3px solid var(--bad)}
     <div class="panel"><div class="table-wrap" id="tabela-projecao"></div></div>
   </section>
 </main>
+
+<div id="tela-login" style="display:none;position:fixed;inset:0;z-index:100;background:var(--bg);align-items:center;justify-content:center;padding:20px;overflow:auto">
+  <div style="width:100%;max-width:380px;background:var(--card);border:1px solid var(--border);border-radius:16px;padding:24px">
+    <h1 style="text-align:center;margin:0">💰 Gestor Financeiro</h1>
+    <div style="display:flex;gap:8px;margin:18px 0">
+      <button id="aba-entrar" class="primary" style="flex:1" onclick="mostrarAbaLogin('entrar')">Entrar</button>
+      <button id="aba-criar" class="ghost" style="flex:1" onclick="mostrarAbaLogin('criar')">Nova organização</button>
+    </div>
+    <div id="painel-entrar" style="display:none;flex-direction:column;gap:12px">
+      <label>Organização<select id="l-org"></select></label>
+      <label>Usuário<input id="l-login" autocomplete="username"></label>
+      <label>Senha<input id="l-senha" type="password" autocomplete="current-password"></label>
+      <button class="primary" onclick="entrarLogin()">Entrar</button>
+      <p class="empty" style="margin:0">Primeiro acesso de um usuário antigo: digite a senha que quer usar.</p>
+    </div>
+    <div id="painel-criar" style="display:none;flex-direction:column;gap:12px">
+      <label>Nome da organização<input id="o-nome" placeholder="Ex.: Família Silva"></label>
+      <label>Seu nome<input id="o-admin" placeholder="Ex.: Sid"></label>
+      <label>Usuário (login)<input id="o-login" autocomplete="username" placeholder="Ex.: sid"></label>
+      <label>Senha (mín. 6)<input id="o-senha" type="password" autocomplete="new-password"></label>
+      <label>Confirmar senha<input id="o-senha2" type="password" autocomplete="new-password"></label>
+      <button class="primary" onclick="criarOrganizacao()">Criar organização e entrar</button>
+    </div>
+    <p id="auth-msg" class="bad" style="font-size:14px;min-height:20px;margin:12px 0 0"></p>
+  </div>
+</div>
 
 <div class="toast" id="toast"></div>
 <div id="banner-instalar" style="display:none;position:fixed;left:12px;right:12px;bottom:12px;z-index:20;background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px 14px;box-shadow:0 6px 24px rgba(0,0,0,.18);align-items:center;gap:10px">
@@ -229,6 +260,7 @@ function registrarLog(acao, entidade, descricao, valor, detalhes) {
     id: uid(),
     usuario_id: usuarioAtual.id,
     usuario_nome: usuarioAtual.nome,
+    org_id: orgAtual.id,
     acao, entidade,
     descricao: String(descricao ?? ''),
     valor: valor ?? null,
@@ -279,79 +311,163 @@ function descricaoChave(key) {
 }
 const tipoChave = key => key.startsWith('A|') ? 'agiota' : key.startsWith('F|') ? 'fixa' : 'parcela';
 
+const KEY_ORGS = 'gestor-financeiro-orgs';
 const KEY_USERS = 'gestor-financeiro-usuarios';
-const KEY_ULTIMO = 'gestor-financeiro-ultimo';
+const KEY_SESSAO = 'gestor-financeiro-sessao';
+let orgs = [];
 let usuarios = [];
+let orgAtual = null;
 let usuarioAtual = null;
 let db = { rendas: [], fixas: [], compras: [], agiotas: [], pagos: {} };
 
 function lerJSON(k, def) { try { const r = localStorage.getItem(k); return r ? JSON.parse(r) : def; } catch (e) { return def; } }
 function gravarJSON(k, val) { try { localStorage.setItem(k, JSON.stringify(val)); } catch (e) {} }
 const chaveDados = id => KEY + ':' + id;
+const normLogin = s => String(s || '').trim().toLowerCase().replace(/\s+/g, '');
+const msgLogin = t => { $('auth-msg').textContent = t; };
 
-// Na primeira execução, os dados antigos (sem usuário) passam para o usuário "Principal"
-function carregarUsuarios() {
+// Senha com PBKDF2 (SHA-256, 100 mil iterações). Sem salt, gera um novo.
+async function hashSenha(senha, saltB64) {
+  const enc = new TextEncoder();
+  const salt = saltB64
+    ? Uint8Array.from(atob(saltB64), c => c.charCodeAt(0))
+    : crypto.getRandomValues(new Uint8Array(16));
+  const chave = await crypto.subtle.importKey('raw', enc.encode(senha), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' }, chave, 256);
+  const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
+  return { salt: b64(salt), hash: b64(bits) };
+}
+
+// Carrega organizações e usuários; migra dados antigos (sem organização) para uma organização padrão
+function carregarEstrutura() {
+  orgs = lerJSON(KEY_ORGS, []);
   usuarios = lerJSON(KEY_USERS, []);
-  if (!usuarios.length) {
-    const id = uid();
-    usuarios = [{ id, nome: 'Principal' }];
-    try {
-      const legado = localStorage.getItem(KEY);
-      if (legado) localStorage.setItem(chaveDados(id), legado);
-    } catch (e) {}
+  const orfaos = usuarios.filter(u => !u.orgId);
+  if (orfaos.length) {
+    let org = orgs[0];
+    if (!org) { org = { id: uid(), nome: 'Organização padrão' }; orgs.push(org); }
+    orfaos.forEach((u, i) => {
+      u.orgId = org.id;
+      u.login = u.login || normLogin(u.nome);
+      if (u.admin === undefined) u.admin = i === 0;
+    });
+    gravarJSON(KEY_ORGS, orgs);
     gravarJSON(KEY_USERS, usuarios);
   }
-  const ultimo = localStorage.getItem(KEY_ULTIMO);
-  usuarioAtual = usuarios.find(u => u.id === ultimo) || usuarios[0];
-  carregarDados();
+  const sessao = lerJSON(KEY_SESSAO, null);
+  const u = sessao && usuarios.find(x => x.id === sessao.userId);
+  if (u) iniciarSessao(u); else mostrarLogin();
 }
+
+function mostrarLogin() {
+  usuarioAtual = null; orgAtual = null;
+  $('tela-login').style.display = 'flex';
+  $('l-org').innerHTML = orgs.map(o => `<option value="${o.id}">${esc(o.nome)}</option>`).join('');
+  mostrarAbaLogin(orgs.length ? 'entrar' : 'criar');
+}
+function mostrarAbaLogin(aba) {
+  $('painel-entrar').style.display = aba === 'entrar' ? 'flex' : 'none';
+  $('painel-criar').style.display = aba === 'criar' ? 'flex' : 'none';
+  $('aba-entrar').className = aba === 'entrar' ? 'primary' : 'ghost';
+  $('aba-criar').className = aba === 'criar' ? 'primary' : 'ghost';
+  msgLogin('');
+}
+
+async function entrarLogin() {
+  const orgId = $('l-org').value, login = normLogin($('l-login').value), senha = $('l-senha').value;
+  if (!orgId || !login || !senha) return msgLogin('Preencha organização, usuário e senha.');
+  const u = usuarios.find(x => x.orgId === orgId && x.login === login);
+  if (!u) return msgLogin('Usuário não encontrado nesta organização.');
+  if (!u.hash) {
+    if (senha.length < 6) return msgLogin('Primeiro acesso: defina uma senha com pelo menos 6 caracteres.');
+    Object.assign(u, await hashSenha(senha));
+    gravarJSON(KEY_USERS, usuarios);
+  } else {
+    const h = await hashSenha(senha, u.salt);
+    if (h.hash !== u.hash) return msgLogin('Senha incorreta.');
+  }
+  $('l-senha').value = '';
+  iniciarSessao(u);
+}
+
+async function criarOrganizacao() {
+  const orgNome = v('o-nome'), admNome = v('o-admin'), login = normLogin($('o-login').value);
+  const s1 = $('o-senha').value, s2 = $('o-senha2').value;
+  if (!orgNome || !admNome) return msgLogin('Informe o nome da organização e o seu nome.');
+  if (login.length < 3) return msgLogin('O usuário precisa ter pelo menos 3 caracteres.');
+  if (s1.length < 6) return msgLogin('A senha precisa ter pelo menos 6 caracteres.');
+  if (s1 !== s2) return msgLogin('As senhas não conferem.');
+  const org = { id: uid(), nome: orgNome };
+  const u = { id: uid(), nome: admNome, orgId: org.id, login, admin: true, ...(await hashSenha(s1)) };
+  orgs.push(org); usuarios.push(u);
+  gravarJSON(KEY_ORGS, orgs); gravarJSON(KEY_USERS, usuarios);
+  ['o-nome', 'o-admin', 'o-login', 'o-senha', 'o-senha2'].forEach(id => $(id).value = '');
+  iniciarSessao(u);
+}
+
+function iniciarSessao(u) {
+  usuarioAtual = u;
+  orgAtual = orgs.find(o => o.id === u.orgId) || { id: u.orgId, nome: 'Organização' };
+  try { localStorage.setItem(KEY_SESSAO, JSON.stringify({ userId: u.id })); } catch (e) {}
+  carregarDados();
+  $('tela-login').style.display = 'none';
+  $('info-sessao').textContent = `${orgAtual.nome} · ${u.nome}`;
+  render();
+  sincronizarPendentes(false);
+}
+
+function sair() {
+  salvar();
+  try { localStorage.removeItem(KEY_SESSAO); } catch (e) {}
+  db = { rendas: [], fixas: [], compras: [], agiotas: [], pagos: {} };
+  mostrarLogin();
+}
+
 function carregarDados() {
   db = Object.assign({ rendas: [], fixas: [], compras: [], agiotas: [], pagos: {}, logs: [] }, lerJSON(chaveDados(usuarioAtual.id), {}));
 }
-function salvar() { gravarJSON(chaveDados(usuarioAtual.id), db); }
+function salvar() { if (usuarioAtual) gravarJSON(chaveDados(usuarioAtual.id), db); }
 
-function trocarUsuario(id) {
-  const u = usuarios.find(x => x.id === id);
-  if (!u) return;
-  salvar();
-  usuarioAtual = u;
-  try { localStorage.setItem(KEY_ULTIMO, id); } catch (e) {}
-  carregarDados(); render(); toast('Usuário: ' + u.nome);
-}
-function criarUsuario() {
-  const nome = v('u-nome');
-  if (!nome) return toast('Informe o nome do usuário.');
-  if (usuarios.some(u => u.nome.toLowerCase() === nome.toLowerCase())) return toast('Já existe um usuário com esse nome.');
-  const u = { id: uid(), nome };
+async function adicionarUsuario() {
+  if (!usuarioAtual.admin) return toast('Só o administrador pode cadastrar usuários.');
+  const nome = v('u-nome'), login = normLogin($('u-login').value), senha = $('u-senha').value;
+  if (!nome) return toast('Informe o nome.');
+  if (login.length < 3) return toast('Usuário com pelo menos 3 caracteres.');
+  if (senha.length < 6) return toast('Senha com pelo menos 6 caracteres.');
+  if (usuarios.some(x => x.orgId === orgAtual.id && x.login === login)) return toast('Esse usuário já existe nesta organização.');
+  const u = { id: uid(), nome, orgId: orgAtual.id, login, admin: false, ...(await hashSenha(senha)) };
   usuarios.push(u);
   gravarJSON(KEY_USERS, usuarios);
-  $('u-nome').value = '';
-  trocarUsuario(u.id);
-  toast('Usuário criado.');
+  ['u-nome', 'u-login', 'u-senha'].forEach(id => $(id).value = '');
+  render(); toast('Usuário cadastrado.');
 }
-function renomearUsuario() {
-  const nome = v('u-renomear');
-  if (!nome) return toast('Digite o novo nome.');
-  usuarioAtual.nome = nome;
+
+async function alterarMinhaSenha() {
+  const atual = $('p-atual').value, nova = $('p-nova').value;
+  const h = await hashSenha(atual, usuarioAtual.salt);
+  if (h.hash !== usuarioAtual.hash) return toast('Senha atual incorreta.');
+  if (nova.length < 6) return toast('A nova senha precisa ter pelo menos 6 caracteres.');
+  Object.assign(usuarioAtual, await hashSenha(nova));
   gravarJSON(KEY_USERS, usuarios);
-  $('u-renomear').value = '';
-  render(); toast('Nome alterado.');
+  ['p-atual', 'p-nova'].forEach(id => $(id).value = '');
+  toast('Senha alterada.');
 }
-function excluirUsuario(btn) {
-  if (usuarios.length <= 1) return toast('Não é possível excluir o único usuário.');
+
+// Dois cliques para remover (confirm() não funciona em páginas publicadas)
+function removerUsuario(id, btn) {
+  if (!usuarioAtual.admin) return toast('Só o administrador pode remover usuários.');
+  if (id === usuarioAtual.id) return toast('Você não pode remover a si mesmo.');
   if (btn.dataset.ok !== '1') {
-    btn.dataset.ok = '1'; btn.textContent = 'Confirmar exclusão';
-    setTimeout(() => { btn.dataset.ok = ''; btn.textContent = 'Excluir usuário atual'; }, 3000);
+    btn.dataset.ok = '1'; btn.textContent = 'Confirmar';
+    setTimeout(() => { btn.dataset.ok = ''; btn.textContent = 'Remover'; }, 3000);
     return;
   }
-  const id = usuarioAtual.id;
   usuarios = usuarios.filter(u => u.id !== id);
   try { localStorage.removeItem(chaveDados(id)); } catch (e) {}
   gravarJSON(KEY_USERS, usuarios);
-  usuarioAtual = usuarios[0];
-  try { localStorage.setItem(KEY_ULTIMO, usuarioAtual.id); } catch (e) {}
-  carregarDados(); render(); toast('Usuário excluído.');
+  render(); toast('Usuário removido.');
 }
+
 function renderHistorico() {
   const logs = (db.logs || []).slice(0, 300);
   const pend = (db.logs || []).filter(l => !l.sincronizado).length;
@@ -371,18 +487,22 @@ function renderHistorico() {
 }
 
 function renderUsuarios() {
-  $('seletor-usuario').innerHTML = usuarios.map(u =>
-    `<option value="${u.id}" ${u.id === usuarioAtual.id ? 'selected' : ''}>${esc(u.nome)}</option>`).join('');
+  if (!usuarioAtual) return;
+  $('org-nome').textContent = orgAtual.nome;
+  $('form-novo-usuario').style.display = usuarioAtual.admin ? 'block' : 'none';
+  const membros = usuarios.filter(u => u.orgId === orgAtual.id);
   $('lista-usuarios').innerHTML = tabela(
-    [{ t: 'Nome' }, { t: 'Situação' }, { t: '' }],
-    usuarios.map(u => {
-      const atual = u.id === usuarioAtual.id;
-      return {
-        cells: [esc(u.nome), atual ? '<span class="ok">Em uso</span>' : '',
-          atual ? '' : `<button class="ghost" onclick="trocarUsuario('${u.id}')">Abrir</button>`]
-      };
-    }),
-    'Nenhum usuário.');
+    [{ t: 'Nome' }, { t: 'Usuário' }, { t: 'Papel' }, { t: '' }],
+    membros.map(u => ({
+      cells: [
+        esc(u.nome) + (u.id === usuarioAtual.id ? ' <span class="empty">(você)</span>' : ''),
+        esc(u.login),
+        u.admin ? 'Administrador' : 'Usuário',
+        usuarioAtual.admin && u.id !== usuarioAtual.id
+          ? `<button class="ghost" onclick="removerUsuario('${u.id}',this)">Remover</button>` : ''
+      ]
+    })),
+    'Nenhum usuário nesta organização.');
 }
 
 function toast(msg) {
@@ -825,15 +945,13 @@ document.querySelectorAll('nav button').forEach(btn => btn.onclick = () => {
   document.querySelectorAll('.tab').forEach(s => s.classList.toggle('on', s.id === 'tab-' + btn.dataset.tab));
 });
 
-carregarUsuarios();
 $('mes').value = mesAtual;
 $('mes').onchange = render;
 $('r-inicio').value = mesAtual;
 $('f-inicio').value = mesAtual;
 $('a-inicio').value = mesAtual;
 $('c-primeira').value = hojeISO;
-render();
-sincronizarPendentes(false);
+carregarEstrutura();
 
 // ---------- PWA: instalação e service worker ----------
 let promptInstalacao = null;

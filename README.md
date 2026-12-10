@@ -8,7 +8,8 @@ App pessoal de finanças em uma única página HTML (`index.html`).
 - Compras parceladas com cronograma e datas de vencimento.
 - Pagamentos parciais em contas, parcelas e agiotas.
 - Dívidas com agiotas: juros mensais, pagamento só de juros ou quitação, e plano de quitação por data.
-- Perfis de usuário separados.
+- Tela de entrada com organizações. Cada organização tem usuários com login e senha (PBKDF2). O administrador cadastra e remove usuários.
+- Cada usuário tem seus próprios dados dentro da organização.
 - Histórico de movimentações, enviado à tabela `movimentacoes_log` no Supabase.
 
 ## Como rodar
@@ -33,3 +34,9 @@ O app é um PWA: pode ser instalado sem passar pela Play Store.
 4. O app abre em tela cheia, como um aplicativo. Depois da primeira visita, funciona sem internet (o envio ao Supabase fica pendente até a conexão voltar).
 
 Para gerar um APK/AAB para a Play Store, use https://www.pwabuilder.com com a URL acima.
+
+## Organizações e login
+- Na primeira abertura, crie uma organização. Quem cria é o administrador.
+- O administrador cadastra outros usuários na aba **Usuários**, com login e senha inicial.
+- Senhas são guardadas como hash PBKDF2 no navegador. Não há recuperação de senha; quem esquece precisa de outro administrador.
+- Limitação: os dados e os usuários ficam só neste navegador. Para compartilhar uma organização entre aparelhos, é preciso um backend com autenticação (por exemplo, Supabase Auth).
