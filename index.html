@@ -147,6 +147,9 @@ header > label{flex-shrink:0}
 @media (min-width:721px){
   .menu-mobile{display:none !important}
 }
+
+.tema-desk{}
+@media (max-width:720px){ .tema-desk{display:none !important} }
 </style>
 </head>
 <body>
@@ -155,11 +158,13 @@ header > label{flex-shrink:0}
     <img src="icons/logo.png" alt="Gestor Financeiro By Sid" class="logo"><h1>Gestor Financeiro</h1>
   </button>
   <span id="info-sessao" style="font-size:13px;color:var(--muted)"></span>
+  <button class="ghost btn-tema tema-desk" onclick="alternarTema()">🌗</button>
   <button class="ghost sair-desk" onclick="sair()">Sair</button>
   <label class="mes-label" style="flex-direction:row;align-items:center;gap:8px">Mês <input type="month" id="mes"></label>
   <div id="menu-mobile" class="menu-mobile">
     <div class="menu-linha"><span>Organização</span><b id="m-org"></b></div>
     <div class="menu-linha"><span>Usuário</span><b id="m-user"></b></div>
+    <button class="ghost btn-tema tema-texto" onclick="alternarTema()" style="width:100%">🌗 Tema</button>
     <button class="btn-sair" onclick="sair()">Sair</button>
   </div>
 </header>
@@ -442,11 +447,18 @@ async function testarConexao() {
   }
 }
 
+let sincronizando = false;
 async function sincronizarPendentes(manual) {
+  if (sincronizando) return;
   const pend = (db.logs || []).filter(l => !l.sincronizado).reverse();
   if (!pend.length) { if (manual) toast('Nada pendente.'); return; }
+  sincronizando = true;
   let ok = 0;
-  for (const l of pend) { if (await enviarLog(l)) ok++; }
+  try {
+    for (const l of pend) { if (await enviarLog(l)) ok++; }
+  } finally {
+    sincronizando = false;
+  }
   if (manual) toast(`${ok} de ${pend.length} enviados.`);
 }
 
@@ -559,6 +571,7 @@ async function entrarLogin() {
   if (!orgId || !login || !senha) return msgLogin('Preencha organização, usuário e senha.');
   try {
     const r = await rpc('entrar', { p_org_id: orgId, p_login: login, p_senha: senha });
+    if (r && r.erro) throw new Error(r.erro);
     $('l-senha').value = '';
     await abrirSessao(r);
   } catch (e) { msgLogin(e.message); }
@@ -670,6 +683,24 @@ async function alterarMinhaSenha() {
   } catch (e) { toast(e.message); }
 }
 
+const KEY_TEMA = 'gestor-financeiro-tema';
+function aplicarTema(t) {
+  const el = document.documentElement;
+  if (t === 'claro') el.dataset.theme = 'light';
+  else if (t === 'escuro') el.dataset.theme = 'dark';
+  else delete el.dataset.theme;
+  const icone = t === 'claro' ? '☀️' : t === 'escuro' ? '🌙' : '🌗';
+  const nome = t === 'claro' ? 'claro' : t === 'escuro' ? 'escuro' : 'automático';
+  document.querySelectorAll('.btn-tema').forEach(b => { b.textContent = icone + (b.classList.contains('tema-texto') ? ' Tema: ' + nome : ''); b.title = 'Tema: ' + nome; });
+}
+function alternarTema() {
+  const ordem = ['auto', 'claro', 'escuro'];
+  const atual = (localStorage.getItem(KEY_TEMA) || 'auto');
+  const prox = ordem[(ordem.indexOf(atual) + 1) % ordem.length];
+  try { localStorage.setItem(KEY_TEMA, prox); } catch (e) {}
+  aplicarTema(prox);
+}
+
 function toggleMenuMobile() {
   const aberto = $('menu-mobile').classList.toggle('aberto');
   $('btn-menu').setAttribute('aria-expanded', String(aberto));
@@ -736,13 +767,16 @@ function salvar() {
 
 async function enviarFinancas() {
   clearTimeout(timerEnvio); timerEnvio = null;
-  if (!sessaoToken || !orgAtual) return;
+  if (!sessaoToken || !orgAtual) return true;
   const { logs, ...doc } = db;
   try {
     await rpc('salvar_financas', { p_token: sessaoToken, p_dados: doc });
+    return true;
   } catch (e) {
     console.error('Falha ao salvar as finanças:', e);
-    toast('Não foi possível salvar no servidor: ' + e.message);
+    toast('Sem conexão. Tentando salvar de novo...');
+    timerEnvio = setTimeout(() => enviarFinancas(), 15000);
+    return false;
   }
 }
 
@@ -762,7 +796,7 @@ async function carregarDados() {
 // Atualiza o acervo quando o app volta ao primeiro plano (vê o que os outros usuários lançaram)
 async function recarregarFinancas() {
   if (!sessaoToken || !usuarioAtual || !orgAtual) return;
-  if (timerEnvio) await enviarFinancas();
+  if (timerEnvio && !(await enviarFinancas())) return;
   try {
     const dados = await rpc('ler_financas', { p_token: sessaoToken });
     if (!dados) return;
@@ -901,6 +935,7 @@ function setPago(key, val) {
   if (raw === '') delete db.pagos[key];
   else db.pagos[key] = Math.max(0, round2(parseFloat(raw) || 0));
   registrarLog('pagamento', tipoChave(key), descricaoChave(key), db.pagos[key] ?? 0, { chave: key });
+  salvar();
   render();
 }
 const inputPago = (key, pago) =>
@@ -1042,6 +1077,7 @@ function addRenda() {
   db.rendas.push({ id: uid(), criado_por: usuarioAtual.nome, nome, tipo: $('r-tipo').value, valor: round2(valor), dia, inicio, fim });
   ['r-nome', 'r-valor', 'r-dia', 'r-fim'].forEach(id => $(id).value = '');
   registrarLog('criar', 'renda', nome, round2(valor), {});
+  salvar();
   render(); toast('Renda adicionada.');
 }
 
@@ -1055,6 +1091,7 @@ function addFixa() {
   db.fixas.push({ id: uid(), criado_por: usuarioAtual.nome, nome, valor: round2(valor), dia, inicio, fim });
   ['f-nome', 'f-valor', 'f-dia', 'f-fim'].forEach(id => $(id).value = '');
   registrarLog('criar', 'fixa', nome, round2(valor), { dia, inicio, fim });
+  salvar();
   render(); toast('Despesa fixa adicionada.');
 }
 
@@ -1069,6 +1106,7 @@ function addCompra() {
   ['c-desc', 'c-valor'].forEach(id => $(id).value = '');
   $('c-n').value = 1;
   registrarLog('criar', 'compra', desc, round2(valor), { parcelas: n, primeira });
+  salvar();
   render(); toast('Compra cadastrada.');
 }
 
@@ -1081,6 +1119,7 @@ function addAgiota() {
   db.agiotas.push({ id: uid(), criado_por: usuarioAtual.nome, nome, principal: round2(principal), taxa, inicio, dia, meta });
   ['a-nome', 'a-principal', 'a-taxa', 'a-dia', 'a-meta'].forEach(id => $(id).value = '');
   registrarLog('criar', 'agiota', nome, round2(principal), { taxa, inicio, quitar_ate: meta });
+  salvar();
   render(); toast('Dívida cadastrada.');
 }
 
@@ -1089,6 +1128,7 @@ function setMeta(id, val) {
   if (!d) return;
   d.meta = val || '';
   registrarLog('editar', 'agiota', d.nome, null, { quitar_ate: d.meta });
+  salvar();
   render();
 }
 
@@ -1104,6 +1144,7 @@ function remover(lista, id, btn) {
   const pre = lista === 'compras' ? id + '|' : lista === 'fixas' ? 'F|' + id + '|' : lista === 'agiotas' ? 'A|' + id + '|' : null;
   if (pre) Object.keys(db.pagos).forEach(k => { if (k.startsWith(pre)) delete db.pagos[k]; });
   if (alvo) registrarLog('excluir', lista, alvo.nome || alvo.descricao || '', alvo.valor ?? alvo.principal ?? null, {});
+  salvar();
   render(); toast('Removido.');
 }
 
@@ -1294,6 +1335,7 @@ document.querySelectorAll('nav button').forEach(btn => btn.onclick = () => {
   document.querySelectorAll('.tab').forEach(s => s.classList.toggle('on', s.id === 'tab-' + btn.dataset.tab));
 });
 
+aplicarTema(localStorage.getItem(KEY_TEMA) || 'auto');
 $('mes').value = mesAtual;
 $('mes').onchange = render;
 $('r-inicio').value = mesAtual;
