@@ -39,4 +39,7 @@ Para gerar um APK/AAB para a Play Store, use https://www.pwabuilder.com com a UR
 - Na primeira abertura, crie uma organização. Quem cria é o administrador.
 - O administrador cadastra outros usuários na aba **Usuários**, com login e senha inicial.
 - Senhas são guardadas como hash PBKDF2 no navegador. Não há recuperação de senha; quem esquece precisa de outro administrador.
-- Limitação: os dados e os usuários ficam só neste navegador. Para compartilhar uma organização entre aparelhos, é preciso um backend com autenticação (por exemplo, Supabase Auth).
+- Organizações, usuários e sessões ficam no Supabase (`supabase/migrations/20261212000000_auth_supabase.sql`). Todo acesso passa pelas funções `entrar`, `criar_organizacao`, `solicitar_acesso`, `listar_membros`, `aprovar_usuario` etc., que verificam a sessão no banco.
+- As senhas são guardadas com bcrypt (pgcrypto), dentro do banco.
+- Os lançamentos financeiros continuam no navegador de cada usuário.
+- Usuários migrados do modelo antigo entram com a senha que definirem no primeiro acesso.

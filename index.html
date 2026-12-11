@@ -443,61 +443,66 @@ function descricaoChave(key) {
 }
 const tipoChave = key => key.startsWith('A|') ? 'agiota' : key.startsWith('F|') ? 'fixa' : 'parcela';
 
-const KEY_ORGS = 'gestor-financeiro-orgs';
-const KEY_USERS = 'gestor-financeiro-usuarios';
+const KEY_ORGS = 'gestor-financeiro-orgs';            // legado: organizações deste navegador (migração)
+const KEY_USERS = 'gestor-financeiro-usuarios';       // legado: usuários deste navegador (migração)
 const KEY_SESSAO = 'gestor-financeiro-sessao';
-let orgs = [];
-let usuarios = [];
+const KEY_MIGRADO = 'gestor-financeiro-migrado-supabase';
+let orgs = [];            // organizações (do Supabase)
+let usuarios = [];        // membros da organização atual (do Supabase)
 let orgAtual = null;
 let usuarioAtual = null;
+let sessaoToken = null;
+let avisoInicial = null;  // mensagem a mostrar na tela de entrada
 let db = { rendas: [], fixas: [], compras: [], agiotas: [], pagos: {} };
 
 function lerJSON(k, def) { try { const r = localStorage.getItem(k); return r ? JSON.parse(r) : def; } catch (e) { return def; } }
 function gravarJSON(k, val) { try { localStorage.setItem(k, JSON.stringify(val)); } catch (e) {} }
-const chaveDados = id => KEY + ':' + id;
+// Dados financeiros ficam no navegador, por usuário (usa o id antigo quando veio da migração)
+const chaveDados = u => KEY + ':' + (u.id_local || u.id);
 const normLogin = s => String(s || '').trim().toLowerCase().replace(/\s+/g, '');
 const msgLogin = (t, ok = false) => { const el = $('auth-msg'); el.textContent = t; el.className = ok ? 'ok' : 'bad'; };
 
-// Senha com PBKDF2 (SHA-256, 100 mil iterações). Sem salt, gera um novo.
-async function hashSenha(senha, saltB64) {
-  const enc = new TextEncoder();
-  const salt = saltB64
-    ? Uint8Array.from(atob(saltB64), c => c.charCodeAt(0))
-    : crypto.getRandomValues(new Uint8Array(16));
-  const chave = await crypto.subtle.importKey('raw', enc.encode(senha), 'PBKDF2', false, ['deriveBits']);
-  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' }, chave, 256);
-  const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
-  return { salt: b64(salt), hash: b64(bits) };
-}
-
-// Carrega organizações e usuários; migra dados antigos (sem organização) para uma organização padrão
-function carregarEstrutura() {
-  orgs = lerJSON(KEY_ORGS, []);
-  usuarios = lerJSON(KEY_USERS, []);
-  const orfaos = usuarios.filter(u => !u.orgId);
-  if (orfaos.length) {
-    let org = orgs[0];
-    if (!org) { org = { id: uid(), nome: 'Organização padrão' }; orgs.push(org); }
-    orfaos.forEach((u, i) => {
-      u.orgId = org.id;
-      u.login = u.login || normLogin(u.nome);
-      if (u.admin === undefined) u.admin = i === 0;
-    });
-    gravarJSON(KEY_ORGS, orgs);
-    gravarJSON(KEY_USERS, usuarios);
+// Chamada às funções do Supabase (RPC)
+async function rpc(nome, args) {
+  const r = await fetch(`${SB.url}/rest/v1/rpc/${nome}`, {
+    method: 'POST',
+    headers: { apikey: SB.key, 'Content-Type': 'application/json' },
+    body: JSON.stringify(args || {})
+  });
+  const txt = await r.text();
+  let dados = null;
+  try { dados = txt ? JSON.parse(txt) : null; } catch (e) { dados = txt; }
+  if (!r.ok) {
+    const msg = (dados && typeof dados === 'object' && (dados.message || dados.hint)) || `Erro HTTP ${r.status}`;
+    throw new Error(msg);
   }
-  const sessao = lerJSON(KEY_SESSAO, null);
-  const u = sessao && usuarios.find(x => x.id === sessao.userId);
-  if (u) iniciarSessao(u); else mostrarLogin();
+  return dados;
 }
 
-function mostrarLogin() {
-  usuarioAtual = null; orgAtual = null;
-  $('tela-login').style.display = 'flex';
-  $('l-org').innerHTML = orgs.map(o => `<option value="${o.id}">${esc(o.nome)}</option>`).join('');
-  $('s-org').innerHTML = orgs.map(o => `<option value="${o.id}">${esc(o.nome)}</option>`).join('');
-  mostrarAbaLogin(orgs.length ? 'entrar' : 'criar');
+async function carregarOrganizacoes() {
+  orgs = (await rpc('listar_organizacoes')) || [];
+  const opts = orgs.map(o => `<option value="${o.id}">${esc(o.nome)}</option>`).join('');
+  $('l-org').innerHTML = opts;
+  $('s-org').innerHTML = opts;
 }
+
+// Envia ao Supabase o que ficou neste navegador antes do banco existir (uma vez só)
+async function migrarDadosLocais() {
+  if (localStorage.getItem(KEY_MIGRADO)) return;
+  const orgsLocal = lerJSON(KEY_ORGS, null), usuariosLocal = lerJSON(KEY_USERS, null);
+  if (!orgsLocal && !usuariosLocal) { localStorage.setItem(KEY_MIGRADO, '1'); return; }
+  try {
+    const n = await rpc('migrar_dados_locais', { p_dados: { orgs: orgsLocal || [], usuarios: usuariosLocal || [] } });
+    localStorage.setItem(KEY_MIGRADO, '1');
+    localStorage.removeItem(KEY_ORGS);
+    localStorage.removeItem(KEY_USERS);
+    if (n) avisoInicial = { t: `${n} organização(ões)/usuário(s) deste navegador foram enviados ao servidor. Usuários migrados entram com a senha que definirem no primeiro acesso.`, ok: true };
+  } catch (e) {
+    console.error('Migração:', e);
+    avisoInicial = { t: 'Não foi possível migrar os dados deste navegador: ' + e.message, ok: false };
+  }
+}
+
 function mostrarAbaLogin(aba) {
   const paineis = { entrar: 'painel-entrar', solicitar: 'painel-solicitar', criar: 'painel-criar' };
   Object.entries(paineis).forEach(([k, id]) => { $(id).style.display = k === aba ? 'flex' : 'none'; });
@@ -505,22 +510,42 @@ function mostrarAbaLogin(aba) {
   msgLogin('');
 }
 
+async function mostrarLogin() {
+  usuarioAtual = null; orgAtual = null; sessaoToken = null;
+  $('tela-login').style.display = 'flex';
+  let erro = null;
+  try { await carregarOrganizacoes(); } catch (e) { erro = e.message; }
+  mostrarAbaLogin(orgs.length ? 'entrar' : 'criar');
+  if (erro) msgLogin('Não foi possível falar com o servidor: ' + erro);
+  else if (avisoInicial) { msgLogin(avisoInicial.t, avisoInicial.ok); }
+  avisoInicial = null;
+}
+
+async function iniciarApp() {
+  await migrarDadosLocais();
+  const s = lerJSON(KEY_SESSAO, null);
+  if (s && s.token) {
+    try {
+      const r = await rpc('sessao_atual', { p_token: s.token });
+      sessaoToken = s.token;
+      await iniciarSessao(r.usuario, r.org);
+      return;
+    } catch (e) {
+      // Só descarta a sessão se o servidor disse que ela expirou (queda de rede não derruba o login)
+      if (/expirada/i.test(e.message)) localStorage.removeItem(KEY_SESSAO);
+    }
+  }
+  await mostrarLogin();
+}
+
 async function entrarLogin() {
   const orgId = $('l-org').value, login = normLogin($('l-login').value), senha = $('l-senha').value;
   if (!orgId || !login || !senha) return msgLogin('Preencha organização, usuário e senha.');
-  const u = usuarios.find(x => x.orgId === orgId && x.login === login);
-  if (!u) return msgLogin('Usuário não encontrado nesta organização.');
-  if (!u.hash) {
-    if (senha.length < 6) return msgLogin('Primeiro acesso: defina uma senha com pelo menos 6 caracteres.');
-    Object.assign(u, await hashSenha(senha));
-    gravarJSON(KEY_USERS, usuarios);
-  } else {
-    const h = await hashSenha(senha, u.salt);
-    if (h.hash !== u.hash) return msgLogin('Senha incorreta.');
-  }
-  if (u.status === 'pendente') return msgLogin('Seu acesso ainda aguarda aprovação do administrador da organização.');
-  $('l-senha').value = '';
-  iniciarSessao(u);
+  try {
+    const r = await rpc('entrar', { p_org_id: orgId, p_login: login, p_senha: senha });
+    $('l-senha').value = '';
+    await abrirSessao(r);
+  } catch (e) { msgLogin(e.message); }
 }
 
 async function solicitarAcesso() {
@@ -531,11 +556,11 @@ async function solicitarAcesso() {
   if (login.length < 3) return msgLogin('O usuário precisa ter pelo menos 3 caracteres.');
   if (s1.length < 6) return msgLogin('A senha precisa ter pelo menos 6 caracteres.');
   if (s1 !== s2) return msgLogin('As senhas não conferem.');
-  if (usuarios.some(x => x.orgId === orgId && x.login === login)) return msgLogin('Esse usuário já existe ou está pendente nesta organização.');
-  usuarios.push({ id: uid(), nome, orgId, login, admin: false, status: 'pendente', ...(await hashSenha(s1)) });
-  gravarJSON(KEY_USERS, usuarios);
-  ['s-nome', 's-login', 's-senha', 's-senha2'].forEach(id => $(id).value = '');
-  msgLogin('Solicitação enviada. Aguarde a aprovação do administrador da organização.', true);
+  try {
+    await rpc('solicitar_acesso', { p_org_id: orgId, p_nome: nome, p_login: login, p_senha: s1 });
+    ['s-nome', 's-login', 's-senha', 's-senha2'].forEach(id => $(id).value = '');
+    msgLogin('Solicitação enviada. Aguarde a aprovação do administrador da organização.', true);
+  } catch (e) { msgLogin(e.message); }
 }
 
 async function criarOrganizacao() {
@@ -545,25 +570,91 @@ async function criarOrganizacao() {
   if (login.length < 3) return msgLogin('O usuário precisa ter pelo menos 3 caracteres.');
   if (s1.length < 6) return msgLogin('A senha precisa ter pelo menos 6 caracteres.');
   if (s1 !== s2) return msgLogin('As senhas não conferem.');
-  const org = { id: uid(), nome: orgNome };
-  const u = { id: uid(), nome: admNome, orgId: org.id, login, admin: true, status: 'ativo', ...(await hashSenha(s1)) };
-  orgs.push(org); usuarios.push(u);
-  gravarJSON(KEY_ORGS, orgs); gravarJSON(KEY_USERS, usuarios);
-  ['o-nome', 'o-admin', 'o-login', 'o-senha', 'o-senha2'].forEach(id => $(id).value = '');
-  iniciarSessao(u);
+  try {
+    const r = await rpc('criar_organizacao', { p_org_nome: orgNome, p_admin_nome: admNome, p_login: login, p_senha: s1 });
+    ['o-nome', 'o-admin', 'o-login', 'o-senha', 'o-senha2'].forEach(id => $(id).value = '');
+    await abrirSessao(r);
+  } catch (e) { msgLogin(e.message); }
 }
 
-function iniciarSessao(u) {
+async function abrirSessao(r) {
+  sessaoToken = r.token;
+  gravarJSON(KEY_SESSAO, { token: r.token });
+  await iniciarSessao(r.usuario, r.org);
+}
+
+async function iniciarSessao(u, org) {
   usuarioAtual = u;
-  orgAtual = orgs.find(o => o.id === u.orgId) || { id: u.orgId, nome: 'Organização' };
-  try { localStorage.setItem(KEY_SESSAO, JSON.stringify({ userId: u.id })); } catch (e) {}
+  orgAtual = org;
   carregarDados();
   $('tela-login').style.display = 'none';
-  $('info-sessao').textContent = `${orgAtual.nome} · ${u.nome}`;
-  $('m-org').textContent = orgAtual.nome;
+  $('info-sessao').textContent = `${org.nome} · ${u.nome}`;
+  $('m-org').textContent = org.nome;
   $('m-user').textContent = u.nome;
+  await carregarMembros();
   render();
   sincronizarPendentes(false);
+}
+
+async function carregarMembros() {
+  usuarios = (await rpc('listar_membros', { p_token: sessaoToken })) || [];
+}
+
+async function sair() {
+  salvar();
+  try { if (sessaoToken) await rpc('sair', { p_token: sessaoToken }); } catch (e) {}
+  localStorage.removeItem(KEY_SESSAO);
+  db = { rendas: [], fixas: [], compras: [], agiotas: [], pagos: {} };
+  await mostrarLogin();
+}
+
+function carregarDados() {
+  db = Object.assign({ rendas: [], fixas: [], compras: [], agiotas: [], pagos: {}, logs: [] }, lerJSON(chaveDados(usuarioAtual), {}));
+}
+function salvar() { if (usuarioAtual) gravarJSON(chaveDados(usuarioAtual), db); }
+
+async function aprovarUsuario(id) {
+  try {
+    await rpc('aprovar_usuario', { p_token: sessaoToken, p_user_id: id });
+    await carregarMembros(); render(); toast('Usuário aprovado.');
+  } catch (e) { toast(e.message); }
+}
+
+// Dois cliques para remover/recusar (confirm() não funciona em páginas publicadas)
+async function recusarUsuario(id, btn) {
+  if (btn.dataset.ok !== '1') {
+    btn.dataset.ok = '1'; btn.textContent = 'Confirmar';
+    setTimeout(() => { btn.dataset.ok = ''; btn.textContent = 'Recusar'; }, 3000);
+    return;
+  }
+  try {
+    await rpc('recusar_usuario', { p_token: sessaoToken, p_user_id: id });
+    await carregarMembros(); render(); toast('Solicitação recusada.');
+  } catch (e) { toast(e.message); }
+}
+
+async function removerUsuario(id, btn) {
+  if (btn.dataset.ok !== '1') {
+    btn.dataset.ok = '1'; btn.textContent = 'Confirmar';
+    setTimeout(() => { btn.dataset.ok = ''; btn.textContent = 'Remover'; }, 3000);
+    return;
+  }
+  const alvo = usuarios.find(x => x.id === id);
+  try {
+    await rpc('remover_usuario', { p_token: sessaoToken, p_user_id: id });
+    if (alvo) try { localStorage.removeItem(chaveDados(alvo)); } catch (e) {}
+    await carregarMembros(); render(); toast('Usuário removido.');
+  } catch (e) { toast(e.message); }
+}
+
+async function alterarMinhaSenha() {
+  const atual = $('p-atual').value, nova = $('p-nova').value;
+  if (nova.length < 6) return toast('A nova senha precisa ter pelo menos 6 caracteres.');
+  try {
+    await rpc('alterar_senha', { p_token: sessaoToken, p_atual: atual, p_nova: nova });
+    ['p-atual', 'p-nova'].forEach(id => $(id).value = '');
+    toast('Senha alterada.');
+  } catch (e) { toast(e.message); }
 }
 
 function toggleMenuMobile() {
@@ -577,66 +668,6 @@ document.addEventListener('click', e => {
     $('btn-menu').setAttribute('aria-expanded', 'false');
   }
 });
-
-function sair() {
-  salvar();
-  try { localStorage.removeItem(KEY_SESSAO); } catch (e) {}
-  db = { rendas: [], fixas: [], compras: [], agiotas: [], pagos: {} };
-  mostrarLogin();
-}
-
-function carregarDados() {
-  db = Object.assign({ rendas: [], fixas: [], compras: [], agiotas: [], pagos: {}, logs: [] }, lerJSON(chaveDados(usuarioAtual.id), {}));
-}
-function salvar() { if (usuarioAtual) gravarJSON(chaveDados(usuarioAtual.id), db); }
-
-function aprovarUsuario(id) {
-  if (!usuarioAtual.admin) return toast('Só o administrador aprova usuários.');
-  const u = usuarios.find(x => x.id === id && x.orgId === orgAtual.id && x.status === 'pendente');
-  if (!u) return toast('Solicitação não encontrada.');
-  u.status = 'ativo';
-  gravarJSON(KEY_USERS, usuarios);
-  render(); toast(`${u.nome} aprovado.`);
-}
-
-function recusarUsuario(id, btn) {
-  if (!usuarioAtual.admin) return toast('Só o administrador recusa solicitações.');
-  if (btn.dataset.ok !== '1') {
-    btn.dataset.ok = '1'; btn.textContent = 'Confirmar';
-    setTimeout(() => { btn.dataset.ok = ''; btn.textContent = 'Recusar'; }, 3000);
-    return;
-  }
-  usuarios = usuarios.filter(u => u.id !== id);
-  try { localStorage.removeItem(chaveDados(id)); } catch (e) {}
-  gravarJSON(KEY_USERS, usuarios);
-  render(); toast('Solicitação recusada.');
-}
-
-async function alterarMinhaSenha() {
-  const atual = $('p-atual').value, nova = $('p-nova').value;
-  const h = await hashSenha(atual, usuarioAtual.salt);
-  if (h.hash !== usuarioAtual.hash) return toast('Senha atual incorreta.');
-  if (nova.length < 6) return toast('A nova senha precisa ter pelo menos 6 caracteres.');
-  Object.assign(usuarioAtual, await hashSenha(nova));
-  gravarJSON(KEY_USERS, usuarios);
-  ['p-atual', 'p-nova'].forEach(id => $(id).value = '');
-  toast('Senha alterada.');
-}
-
-// Dois cliques para remover (confirm() não funciona em páginas publicadas)
-function removerUsuario(id, btn) {
-  if (!usuarioAtual.admin) return toast('Só o administrador pode remover usuários.');
-  if (id === usuarioAtual.id) return toast('Você não pode remover a si mesmo.');
-  if (btn.dataset.ok !== '1') {
-    btn.dataset.ok = '1'; btn.textContent = 'Confirmar';
-    setTimeout(() => { btn.dataset.ok = ''; btn.textContent = 'Remover'; }, 3000);
-    return;
-  }
-  usuarios = usuarios.filter(u => u.id !== id);
-  try { localStorage.removeItem(chaveDados(id)); } catch (e) {}
-  gravarJSON(KEY_USERS, usuarios);
-  render(); toast('Usuário removido.');
-}
 
 function renderHistorico() {
   const logs = (db.logs || []).slice(0, 300);
@@ -1137,7 +1168,7 @@ $('r-inicio').value = mesAtual;
 $('f-inicio').value = mesAtual;
 $('a-inicio').value = mesAtual;
 $('c-primeira').value = hojeISO;
-carregarEstrutura();
+iniciarApp();
 
 // ---------- PWA: instalação e service worker ----------
 let promptInstalacao = null;
