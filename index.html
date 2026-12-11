@@ -168,7 +168,7 @@ header > label{flex-shrink:0}
   <button data-tab="rendas">Rendas</button>
   <button data-tab="fixas">Despesas fixas</button>
   <button data-tab="parcelas">Parcelas</button>
-  <button data-tab="agiotas">Agiotas</button>
+  <button data-tab="agiotas" style="display:none">Agiotas</button>
   <button data-tab="usuarios">Usuários</button>
   <button data-tab="historico">Histórico</button>
   <button data-tab="projecao">Projeção</button>
@@ -272,6 +272,22 @@ header > label{flex-shrink:0}
         <label>Nova senha (mín. 6)<input id="p-nova" type="password" autocomplete="new-password"></label>
         <button class="primary" onclick="alterarMinhaSenha()">Alterar senha</button>
       </div>
+    </div>
+    <div class="panel" id="painel-admin" style="display:none">
+      <h2 style="margin-top:0">Configurações da organização</h2>
+      <label style="flex-direction:row;align-items:center;gap:10px;font-size:14px;color:var(--text)">
+        <input type="checkbox" id="chk-agiota" onchange="toggleAgiota(this.checked)" style="width:18px;height:18px"> Função agiota (controle de dívidas com agiotas)
+      </label>
+      <p class="empty" style="margin:10px 0 0">Desativada por padrão. Enquanto estiver desativada, a aba Agiotas e as dívidas não entram nos cálculos. Os dados já cadastrados não são apagados.</p>
+    </div>
+    <div class="panel" id="painel-redefinir" style="display:none">
+      <h2 style="margin-top:0">Redefinir senha de um usuário</h2>
+      <div class="form">
+        <label>Usuário<select id="r-usuario"></select></label>
+        <label>Nova senha (mín. 6)<input id="r-nova" type="password" autocomplete="new-password"></label>
+        <button class="primary" onclick="redefinirSenhaUsuario()">Redefinir senha</button>
+      </div>
+      <p class="empty" style="margin:10px 0 0">O usuário é desconectado de todos os aparelhos e precisa entrar com a nova senha.</p>
     </div>
   </section>
 
@@ -592,6 +608,7 @@ async function iniciarSessao(u, org) {
   $('m-org').textContent = org.nome;
   $('m-user').textContent = u.nome;
   await carregarMembros();
+  aplicarFuncaoAgiota();
   render();
   sincronizarPendentes(false);
 }
@@ -669,6 +686,42 @@ document.addEventListener('click', e => {
   }
 });
 
+function agiotaAtivo() { return !!(orgAtual && orgAtual.agiota_ativo); }
+
+// Mostra ou oculta a aba Agiotas conforme a configuração da organização
+function aplicarFuncaoAgiota() {
+  const on = agiotaAtivo();
+  const aba = document.querySelector('nav button[data-tab="agiotas"]');
+  if (aba) aba.style.display = on ? '' : 'none';
+  if (!on && $('tab-agiotas').classList.contains('on')) {
+    document.querySelector('nav button[data-tab="resumo"]').click();
+  }
+}
+
+async function toggleAgiota(ativo) {
+  try {
+    const r = await rpc('admin_definir_agiota', { p_token: sessaoToken, p_ativo: ativo });
+    orgAtual.agiota_ativo = !!(r && r.agiota_ativo);
+    aplicarFuncaoAgiota();
+    render();
+    toast(orgAtual.agiota_ativo ? 'Função agiota ativada.' : 'Função agiota desativada.');
+  } catch (e) {
+    toast(e.message);
+    $('chk-agiota').checked = agiotaAtivo();
+  }
+}
+
+async function redefinirSenhaUsuario() {
+  const id = $('r-usuario').value, nova = $('r-nova').value;
+  if (!id) return toast('Escolha o usuário.');
+  if (nova.length < 6) return toast('A nova senha precisa ter pelo menos 6 caracteres.');
+  try {
+    await rpc('admin_redefinir_senha', { p_token: sessaoToken, p_user_id: id, p_nova: nova });
+    $('r-nova').value = '';
+    toast('Senha redefinida.');
+  } catch (e) { toast(e.message); }
+}
+
 function renderHistorico() {
   const logs = (db.logs || []).slice(0, 300);
   const pend = (db.logs || []).filter(l => !l.sincronizado).length;
@@ -690,6 +743,12 @@ function renderHistorico() {
 function renderUsuarios() {
   if (!usuarioAtual) return;
   $('org-nome').textContent = orgAtual.nome;
+  $('painel-admin').style.display = usuarioAtual.admin ? 'block' : 'none';
+  $('painel-redefinir').style.display = usuarioAtual.admin ? 'block' : 'none';
+  $('chk-agiota').checked = agiotaAtivo();
+  $('r-usuario').innerHTML = usuarios
+    .filter(u => u.orgId === orgAtual.id && u.id !== usuarioAtual.id)
+    .map(u => `<option value="${u.id}">${esc(u.nome)} (${esc(u.login)})</option>`).join('');
   const doOrg = usuarios.filter(u => u.orgId === orgAtual.id);
   const pend = usuarioAtual.admin ? doOrg.filter(u => u.status === 'pendente') : [];
   const membros = doOrg.filter(u => u.status !== 'pendente');
@@ -869,7 +928,7 @@ function itensMes(ym) {
   todasParcelas().filter(p => p.venc.slice(0, 7) === ym).forEach(p => itens.push({
     tipo: 'Parcela', key: p.key, desc: p.c.descricao, detalhe: `${p.i + 1}/${p.c.n}`,
     venc: p.venc, devido: p.valor, quitar: p.valor, juros: 0 }));
-  db.agiotas.forEach(d => {
+  if (agiotaAtivo()) db.agiotas.forEach(d => {
     const row = ledgerAgiota(d).find(x => x.ym === ym);
     if (!row) return;
     itens.push({ tipo: 'Agiota', key: 'A|' + d.id + '|' + ym, desc: d.nome,
@@ -992,7 +1051,7 @@ function renderResumo(ym) {
     card('Renda líquida', brl.format(t.renda), 'ok'),
     card('Fixas', brl.format(t.fixas)),
     card('Parcelas', brl.format(t.parcelas)),
-    card('Agiotas', brl.format(t.agiota)),
+    ...(agiotaAtivo() ? [card('Agiotas', brl.format(t.agiota))] : []),
     card('Saldo previsto', brl.format(t.saldo), t.saldo >= 0 ? 'ok' : 'bad'),
     card('Já pago', brl.format(t.pago)),
     card('Ainda a pagar', brl.format(t.aPagar), t.aPagar > 0.005 ? 'bad' : 'ok'),
@@ -1130,18 +1189,20 @@ function renderAgiotas() {
 }
 
 function renderProjecao() {
+  const on = agiotaAtivo();
   const linhas = [];
   for (let k = 0; k < 12; k++) {
     const ym = addMeses(mesAtual, k);
     const t = totais(ym);
-    linhas.push({
-      cells: [fmtMes(ym), brl.format(t.renda), brl.format(t.fixas), brl.format(t.parcelas), brl.format(t.agiota),
-        `<span class="${t.saldo >= 0 ? 'ok' : 'bad'}">${brl.format(t.saldo)}</span>`]
-    });
+    const cells = [fmtMes(ym), brl.format(t.renda), brl.format(t.fixas), brl.format(t.parcelas)];
+    if (on) cells.push(brl.format(t.agiota));
+    cells.push(`<span class="${t.saldo >= 0 ? 'ok' : 'bad'}">${brl.format(t.saldo)}</span>`);
+    linhas.push({ cells });
   }
-  $('tabela-projecao').innerHTML = tabela(
-    [{ t: 'Mês' }, { t: 'Renda', num: true }, { t: 'Fixas', num: true }, { t: 'Parcelas', num: true }, { t: 'Agiotas', num: true }, { t: 'Saldo', num: true }],
-    linhas, '');
+  const cab = [{ t: 'Mês' }, { t: 'Renda', num: true }, { t: 'Fixas', num: true }, { t: 'Parcelas', num: true }];
+  if (on) cab.push({ t: 'Agiotas', num: true });
+  cab.push({ t: 'Saldo', num: true });
+  $('tabela-projecao').innerHTML = tabela(cab, linhas, '');
 }
 
 function render() {

@@ -43,3 +43,8 @@ Para gerar um APK/AAB para a Play Store, use https://www.pwabuilder.com com a UR
 - As senhas são guardadas com bcrypt (pgcrypto), dentro do banco.
 - Os lançamentos financeiros continuam no navegador de cada usuário.
 - Usuários migrados do modelo antigo entram com a senha que definirem no primeiro acesso.
+
+## Administração
+- O primeiro usuário de cada organização é o administrador.
+- **Função agiota:** desativada por padrão. Só o administrador liga ou desliga, em *Usuários → Configurações da organização*. Desligada, a aba Agiotas e as dívidas saem dos cálculos; os dados não são apagados.
+- **Redefinir senha:** o administrador define uma nova senha para qualquer outro usuário da organização. As sessões desse usuário são encerradas.
