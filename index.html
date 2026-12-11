@@ -395,7 +395,7 @@ function registrarLog(acao, entidade, descricao, valor, detalhes) {
   db.logs = db.logs || [];
   db.logs.unshift(log);
   if (db.logs.length > 2000) db.logs.length = 2000;
-  salvar();
+  salvarLogs();
   enviarLog(log);
 }
 
@@ -420,7 +420,7 @@ async function enviarLog(log) {
     log.erro = 'Sem conexão: ' + e.message;
     console.error('Falha ao enviar ao Supabase:', e);
   }
-  if (db.logs && db.logs.includes(log)) salvar();
+  if (db.logs && db.logs.includes(log)) salvarLogs();
   renderHistorico();
   return log.sincronizado;
 }
@@ -602,7 +602,7 @@ async function abrirSessao(r) {
 async function iniciarSessao(u, org) {
   usuarioAtual = u;
   orgAtual = org;
-  carregarDados();
+  await carregarDados();
   $('tela-login').style.display = 'none';
   $('info-sessao').textContent = `${org.nome} · ${u.nome}`;
   $('m-org').textContent = org.nome;
@@ -618,17 +618,13 @@ async function carregarMembros() {
 }
 
 async function sair() {
-  salvar();
+  await enviarFinancas();
   try { if (sessaoToken) await rpc('sair', { p_token: sessaoToken }); } catch (e) {}
   localStorage.removeItem(KEY_SESSAO);
   db = { rendas: [], fixas: [], compras: [], agiotas: [], pagos: {} };
   await mostrarLogin();
 }
 
-function carregarDados() {
-  db = Object.assign({ rendas: [], fixas: [], compras: [], agiotas: [], pagos: {}, logs: [] }, lerJSON(chaveDados(usuarioAtual), {}));
-}
-function salvar() { if (usuarioAtual) gravarJSON(chaveDados(usuarioAtual), db); }
 
 async function aprovarUsuario(id) {
   try {
@@ -720,6 +716,81 @@ async function redefinirSenhaUsuario() {
     $('r-nova').value = '';
     toast('Senha redefinida.');
   } catch (e) { toast(e.message); }
+}
+
+let timerEnvio = null;
+const chaveCache = () => KEY + ':org:' + orgAtual.id;      // cópia de apoio, para abrir sem conexão
+const chaveLogs = () => KEY + ':logs:' + usuarioAtual.id;  // histórico de envio, por usuário
+const ACERVO_VAZIO = () => ({ rendas: [], fixas: [], compras: [], agiotas: [], pagos: {}, importados: [] });
+
+function salvarLogs() { gravarJSON(chaveLogs(), db.logs || []); }
+
+// Grava localmente e envia o acervo da organização ao Supabase (agrupa alterações rápidas)
+function salvar() {
+  if (!usuarioAtual || !orgAtual) return;
+  const { logs, ...doc } = db;
+  gravarJSON(chaveCache(), doc);
+  clearTimeout(timerEnvio);
+  timerEnvio = setTimeout(() => enviarFinancas(), 600);
+}
+
+async function enviarFinancas() {
+  clearTimeout(timerEnvio); timerEnvio = null;
+  if (!sessaoToken || !orgAtual) return;
+  const { logs, ...doc } = db;
+  try {
+    await rpc('salvar_financas', { p_token: sessaoToken, p_dados: doc });
+  } catch (e) {
+    console.error('Falha ao salvar as finanças:', e);
+    toast('Não foi possível salvar no servidor: ' + e.message);
+  }
+}
+
+async function carregarDados() {
+  let dados = null;
+  try {
+    dados = await rpc('ler_financas', { p_token: sessaoToken });
+  } catch (e) {
+    dados = lerJSON(chaveCache(), null);
+    toast('Sem conexão: usando a última cópia salva neste navegador.');
+  }
+  db = Object.assign(ACERVO_VAZIO(), dados || {});
+  db.logs = lerJSON(chaveLogs(), []);
+  await importarLocal();
+}
+
+// Atualiza o acervo quando o app volta ao primeiro plano (vê o que os outros usuários lançaram)
+async function recarregarFinancas() {
+  if (!sessaoToken || !usuarioAtual || !orgAtual) return;
+  if (timerEnvio) await enviarFinancas();
+  try {
+    const dados = await rpc('ler_financas', { p_token: sessaoToken });
+    if (!dados) return;
+    const logs = db.logs;
+    db = Object.assign(ACERVO_VAZIO(), dados);
+    db.logs = logs;
+    render();
+  } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') recarregarFinancas();
+});
+
+// Une ao acervo da organização os dados que este usuário tinha neste navegador (uma vez)
+async function importarLocal() {
+  if (db.importados.includes(usuarioAtual.id)) return;
+  const antigo = lerJSON(KEY + ':' + (usuarioAtual.id_local || usuarioAtual.id), null);
+  db.importados.push(usuarioAtual.id);
+  if (antigo) {
+    ['rendas', 'fixas', 'compras', 'agiotas'].forEach(col => {
+      const ids = new Set((db[col] || []).map(x => x.id));
+      (antigo[col] || []).forEach(x => {
+        if (!ids.has(x.id)) db[col].push({ criado_por: usuarioAtual.nome, ...x });
+      });
+    });
+    Object.entries(antigo.pagos || {}).forEach(([k, val]) => { if (!(k in db.pagos)) db.pagos[k] = val; });
+  }
+  salvar();
 }
 
 function renderHistorico() {
@@ -968,7 +1039,7 @@ function addRenda() {
   if (!nome) return toast('Informe a descrição da renda.');
   if (!(valor > 0)) return toast('Informe um valor líquido válido.');
   if (fim && fim < inicio) return toast('O fim não pode ser antes do início.');
-  db.rendas.push({ id: uid(), nome, tipo: $('r-tipo').value, valor: round2(valor), dia, inicio, fim });
+  db.rendas.push({ id: uid(), criado_por: usuarioAtual.nome, nome, tipo: $('r-tipo').value, valor: round2(valor), dia, inicio, fim });
   ['r-nome', 'r-valor', 'r-dia', 'r-fim'].forEach(id => $(id).value = '');
   registrarLog('criar', 'renda', nome, round2(valor), {});
   render(); toast('Renda adicionada.');
@@ -981,7 +1052,7 @@ function addFixa() {
   if (!nome) return toast('Informe a descrição.');
   if (!(valor > 0)) return toast('Informe um valor válido.');
   if (fim && fim < inicio) return toast('O fim não pode ser antes do início.');
-  db.fixas.push({ id: uid(), nome, valor: round2(valor), dia, inicio, fim });
+  db.fixas.push({ id: uid(), criado_por: usuarioAtual.nome, nome, valor: round2(valor), dia, inicio, fim });
   ['f-nome', 'f-valor', 'f-dia', 'f-fim'].forEach(id => $(id).value = '');
   registrarLog('criar', 'fixa', nome, round2(valor), { dia, inicio, fim });
   render(); toast('Despesa fixa adicionada.');
@@ -994,7 +1065,7 @@ function addCompra() {
   if (!(valor > 0)) return toast('Informe o valor total.');
   if (!(n >= 1 && n <= 120)) return toast('Parcelas devem estar entre 1 e 120.');
   if (!primeira) return toast('Informe a data da 1ª parcela.');
-  db.compras.push({ id: uid(), descricao: desc, valor: round2(valor), n, primeira });
+  db.compras.push({ id: uid(), criado_por: usuarioAtual.nome, descricao: desc, valor: round2(valor), n, primeira });
   ['c-desc', 'c-valor'].forEach(id => $(id).value = '');
   $('c-n').value = 1;
   registrarLog('criar', 'compra', desc, round2(valor), { parcelas: n, primeira });
@@ -1007,7 +1078,7 @@ function addAgiota() {
   if (!nome) return toast('Informe o nome do credor.');
   if (!(principal > 0)) return toast('Informe o valor emprestado.');
   if (!(taxa >= 0)) return toast('Informe a taxa de juros.');
-  db.agiotas.push({ id: uid(), nome, principal: round2(principal), taxa, inicio, dia, meta });
+  db.agiotas.push({ id: uid(), criado_por: usuarioAtual.nome, nome, principal: round2(principal), taxa, inicio, dia, meta });
   ['a-nome', 'a-principal', 'a-taxa', 'a-dia', 'a-meta'].forEach(id => $(id).value = '');
   registrarLog('criar', 'agiota', nome, round2(principal), { taxa, inicio, quitar_ate: meta });
   render(); toast('Dívida cadastrada.');
